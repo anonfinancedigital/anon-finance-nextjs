@@ -560,13 +560,40 @@ T12 → T15
 
 **Done when**:
 
-- [ ] `openMonth` devolve `fixedCentsResolved`/`isAdjustment` corretos por categoria, para o mês pedido (`resolveAt`), a partir das vigências cifradas
-- [ ] Categoria sem nenhuma vigência de `category_fixed`/`category_adjustment` (ainda no caminho legado) devolve `fixedCentsResolved: null`/`isAdjustment: false`, sem quebrar `resolveCategoryTargets`
-- [ ] `open.test.ts` atualizado cobrindo: categoria fixa resolvida, categoria de ajuste resolvida, categoria sem nenhuma das duas (legado)
-- [ ] `npm run test:unit` passa
+- [x] `openMonth` devolve `fixedCentsResolved`/`isAdjustment` corretos por categoria, para o mês pedido (`resolveAt`), a partir das vigências cifradas
+- [x] Categoria sem nenhuma vigência de `category_fixed`/`category_adjustment` (ainda no caminho legado) devolve `fixedCentsResolved: null`/`isAdjustment: false`, sem quebrar `resolveCategoryTargets`
+- [x] `open.test.ts` atualizado cobrindo: categoria fixa resolvida, categoria de ajuste resolvida, categoria sem nenhuma das duas (legado)
+- [x] `npm run test:unit` passa
 
 **Tests**: unit
 **Gate**: quick
+
+**Status**: ✅ Complete
+
+**Test Adequacy Review:**
+
+*Check A - Sufficient (coverage mapping):*
+
+| Done-when criterion / spec AC | `file:line` + assertion | Spec-defined outcome | Covered? |
+| --- | --- | --- | --- |
+| Resolve `fixedCentsResolved`/`isAdjustment` por mês (vigência, maior `fromMonth` ≤ mês) | `open.test.ts:218-233` `it.each` (5 meses) - `expect(opened.categories[0].fixedCentsResolved).toBe(expectedFixed)` / `expect(...isAdjustment).toBe(expectedAdjustment)` | Valores por mês conforme a vigência cifrada (FIXALOC-09/10) | ✅ Yes |
+| Mês futuro usa a vigência do mês corrente (mesma regra de `resolvePercent`) | `open.test.ts:235-241` `"vigência de ajuste futura passa a valer quando o mês corrente já a alcançou"` - `expect(...isAdjustment).toBe(true)` com `now` em novembro | Vigência de novembro só vale quando o mês corrente já a alcançou | ✅ Yes |
+| Categoria sem nenhuma vigência nova (legado) devolve `null`/`false` | `open.test.ts:244-249` - `expect(...fixedCentsResolved).toBeNull()`, `expect(...isAdjustment).toBe(false)` | `null`/`false`, caminho legado intacto | ✅ Yes |
+| Campo adulterado rejeita com `DecryptError`, sem resultado parcial (SIGILO-06, mesmo padrão dos demais campos) | `open.test.ts:251-256` - `expect(openMonth(...)).rejects.toBeInstanceOf(DecryptError)` | `DecryptError`, chamada inteira rejeitada | ✅ Yes |
+
+*Check C - Necessary (reverse mapping):*
+
+| `file:line` + assertion | Maps to | Keep? |
+| --- | --- | --- |
+| `open.test.ts:122,137` (`fixedCentsResolved: null, isAdjustment: false` acrescentados ao teste "ida e volta" existente) | Campo novo sempre presente no retorno de `openMonth`; sem isso o `toEqual` do teste pré-existente quebraria | ✅ Keep |
+| `open.test.ts:218-256` (bloco `describe` novo) | Todos os "Done when" acima | ✅ Keep |
+
+- [x] Check A: todo critério coberto com `file:line`
+- [x] Check B: sem asserções rasas - cada teste verifica o valor resolvido exato (`toBe`), não só ausência de erro; o teste de adulteração usa o mesmo padrão de `DecryptError` já estabelecido para os demais campos cifrados
+- [x] Check C: toda asserção nova mapeia a um critério; os dois campos acrescentados ao teste "ida e volta" são regressão necessária, não escopo novo
+- [x] Check D: segue a estrutura/estilo de `open.test.ts` (fixture manual com `encryptField`/AAD direto, `it.each` para vigência por mês, teste de adulteração ao final de cada bloco)
+
+**Verdict**: All criteria covered, spec outcomes matched, no shallow assertions, all tests necessary.
 
 ---
 
