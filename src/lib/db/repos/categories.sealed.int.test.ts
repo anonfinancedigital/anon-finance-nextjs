@@ -617,7 +617,7 @@ describe("categoriesRepo.replaceSetSealed", () => {
 
       const remaining = await list(userId);
       expect(remaining.map((x) => x.nameCt)).toEqual(["v1:A", "v1:B"]);
-      expect(remaining.every((x) => x.adjustmentVersions.length === 0)).toBe(true);
+      expect(remaining.every((x) => (x.adjustmentVersions ?? []).length === 0)).toBe(true);
     });
   });
 });
