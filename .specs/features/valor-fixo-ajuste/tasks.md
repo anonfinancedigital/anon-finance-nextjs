@@ -133,9 +133,12 @@ T12 → T15
 
 ---
 
-### T3: Rebalanceamento em centavos, substituindo `adjustToTotal`/`defaultAdjustIndex`/`resolveAdjustKey`
+### T3: Rebalanceamento em centavos (`fixed-sum.ts`)
 
-**What**: Criar `src/lib/domain/fixed-sum.ts` com o equivalente em centavos do rebalanceamento manual de hoje (uma categoria absorve a diferença até a soma fechar com a receita), usado só quando nenhuma categoria é a de ajuste. Remover `adjustToTotal`, `defaultAdjustIndex` e `resolveAdjustKey` de `src/lib/domain/percent.ts` (órfãos: percentual deixa de ser a fonte editável) e seus testes de `percent.test.ts`.
+**What**: Criar `src/lib/domain/fixed-sum.ts` com o equivalente em centavos do rebalanceamento manual de hoje (uma categoria absorve a diferença até a soma fechar com a receita), usado só quando nenhuma categoria é a de ajuste.
+
+> **SPEC_DEVIATION (decidido na Execute, Fase 1):** a remoção de `adjustToTotal`/`defaultAdjustIndex`/`resolveAdjustKey` de `src/lib/domain/percent.ts` (e seus testes) **não** acontece aqui — ela foi tentada e revertida: `category-editor.tsx` e `sum-status-bar.tsx` (Fase 3, ainda não implementada) importam essas três funções, e removê-las agora quebra o typecheck. A remoção fica para **T14**, no mesmo commit em que a UI para de chamá-las. Até lá, `fixed-sum.ts` convive com as funções antigas (órfãs em espírito, não em uso) sem conflito — nenhuma delas é chamada pelo novo código de domínio.
+
 **Where**: `src/lib/domain/fixed-sum.ts`
 **Depends on**: None
 **Reuses**: Fórmula de `adjustToTotal` (`percent.ts:47-51`), mesma ideia em centavos em vez de micro-percentual
@@ -149,7 +152,6 @@ T12 → T15
 **Done when**:
 
 - [ ] Nova função resolve a categoria escolhida para fechar a soma com a receita, em centavos, com erro quando o resultado ficaria negativo, com testes em `fixed-sum.test.ts`
-- [ ] `adjustToTotal`/`defaultAdjustIndex`/`resolveAdjustKey` e seus testes removidos de `src/lib/domain/percent.ts`/`percent.test.ts`
 - [ ] `npm run test:unit` passa
 
 **Tests**: unit
@@ -406,7 +408,7 @@ T12 → T15
 
 ### T14: `save()` envia `fixedCents`/`isAdjustment`; barra de status usa o rebalanceamento em centavos
 
-**What**: Atualizar `save()` em `category-editor.tsx` para montar o payload com `fixedCents` por linha não-ajuste e `isAdjustment`, chamando a versão estendida de `sealCategorySet` (T7) com os mapas `currentFixed`/`currentAdjustment` resolvidos de `categories`. Atualizar `sum-status-bar.tsx` para usar o rebalanceamento em centavos (T3/T4) em vez do percentual, só quando `showAdjust` indicar que não há categoria de ajuste eleita (T5). Atualizar o texto de ajuda sob a tabela ("Alterar o percentual ou o valor atualiza o outro...") para refletir que o percentual é só informativo.
+**What**: Atualizar `save()` em `category-editor.tsx` para montar o payload com `fixedCents` por linha não-ajuste e `isAdjustment`, chamando a versão estendida de `sealCategorySet` (T7) com os mapas `currentFixed`/`currentAdjustment` resolvidos de `categories`. Atualizar `sum-status-bar.tsx` para usar o rebalanceamento em centavos (`fixed-sum.ts`, T3/T4) em vez do percentual, só quando `showAdjust` indicar que não há categoria de ajuste eleita (T5). Atualizar o texto de ajuda sob a tabela ("Alterar o percentual ou o valor atualiza o outro...") para refletir que o percentual é só informativo. **Inclui também** (deferido de T3, ver nota SPEC_DEVIATION lá): trocar todo uso de `adjustToTotal`/`resolveAdjustKey` (de `percent.ts`) nestes dois arquivos pelo equivalente de `fixed-sum.ts`, e então remover `adjustToTotal`/`defaultAdjustIndex`/`resolveAdjustKey` de `src/lib/domain/percent.ts` e seus testes de `percent.test.ts` neste mesmo commit.
 **Where**: `src/components/category-editor.tsx`, `src/components/sum-status-bar.tsx`
 **Depends on**: T7, T10, T13
 **Reuses**: Estrutura atual de `save()`, `SumStatusBar`
@@ -422,6 +424,7 @@ T12 → T15
 - [ ] Payload enviado ao servidor inclui `fixedCents`/`isAdjustment` por categoria, via `sealCategorySet` estendido
 - [ ] Sem categoria de ajuste eleita, a barra de status mostra o gap em R$ (não mais em %) e o botão de rebalanceamento usa a função em centavos
 - [ ] Texto de ajuda atualizado
+- [ ] `adjustToTotal`/`defaultAdjustIndex`/`resolveAdjustKey` removidos de `src/lib/domain/percent.ts`/`percent.test.ts`, sem nenhuma referência restante em `category-editor.tsx`/`sum-status-bar.tsx`
 - [ ] `npm run lint && npm run typecheck` passam
 
 **Tests**: none
