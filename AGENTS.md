@@ -16,3 +16,9 @@ Testes e2e (Playwright) estão suspensos por decisão do projeto (`.specs/STATE.
 - Não rode `npm run e2e` nem `playwright test`.
 - Specs existentes em `e2e/` só mudam se o typecheck quebrar; nesse caso, ajuste mínimo, sem rodar.
 - Evidência de UI vem de inspeção de código (`file:line`); lógica testável vai para unit/integration, que continuam obrigatórios.
+
+## Deploy em produção
+
+O remote `anon` (`anonfinancedigital/anon-finance-nextjs`) é a produção — não o `origin` (`raphaelburiti/orcamento`, repo de dev deste agente). Deploy roda via Vercel a partir do `main` do `anon`; o banco é Neon.
+
+Sempre que um trabalho terminar e envolver algo a caminho de produção (feature pronta, migration nova, branch com commits ainda não levados pra lá), instrua explicitamente o usuário sobre o que falta para completar o deploy — não deixe implícito. Ver passo a passo em `README.md`, seção "Deploy".
