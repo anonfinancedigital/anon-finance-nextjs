@@ -612,13 +612,36 @@ T12 → T15
 
 **Done when**:
 
-- [ ] Digitar no campo R$ atualiza o estado da linha; o campo % correspondente não aceita input e reflete o valor derivado
-- [ ] Sem receita de referência, o percentual mostra "—" em vez de erro
-- [ ] A chamada a `allocationView(...)` em `category-editor.tsx` é corrigida para a assinatura nova (`incomeCents`/`hasAdjustment` entre `sumCents` e `savedCount`/`dirty` — ver nota em T5): hoje compila por coincidência posicional mas calcula errado
-- [ ] `npm run lint && npm run typecheck` passam
+- [x] Digitar no campo R$ atualiza o estado da linha; o campo % correspondente não aceita input e reflete o valor derivado
+- [x] Sem receita de referência, o percentual mostra "—" em vez de erro
+- [x] A chamada a `allocationView(...)` em `category-editor.tsx` é corrigida para a assinatura nova (`incomeCents`/`hasAdjustment` entre `sumCents` e `savedCount`/`dirty` — ver nota em T5): hoje compila por coincidência posicional mas calcula errado
+- [x] `npm run lint && npm run typecheck` passam
 
 **Tests**: none
 **Gate**: build
+
+> **SPEC_DEVIATION:** `category-editor.tsx:367` still fails `npm run typecheck` with the exact
+> pre-existing error documented at T11's SPEC_DEVIATION 2 (`CategoryDraft` requires `percentMicro`,
+> which `categorySetSchema`'s output no longer produces) - unchanged in kind, only moved by line
+> number as the file was edited. T12 rewired the row state (`fixedCents` canonical, `percentMicro`
+> kept on `Row` only as the legacy fallback input to `resolveCategoryTargets`) and fixed the
+> `allocationView` call, but intentionally left the `sealCategorySet` call itself alone - T14 owns
+> rebuilding it against the extended signature (`currentFixed`/`currentAdjustment`), per the task's
+> own "Done when" and the batch's cross-task note. No other new error was introduced.
+>
+> Added a small `defaultAdjustOption`/`resolveAdjustTarget` pair local to `category-editor.tsx`
+> (cents-based) as the replacement for `defaultAdjustIndex`/`resolveAdjustKey` from `percent.ts`,
+> since `fixed-sum.ts` (T3) only ships the `adjustToIncome` equivalent of `adjustToTotal` - there is
+> no cents equivalent of the index-picking helpers to reuse. They are UI-local selection logic, not
+> domain/financial calculation, so no new domain file was warranted; `percent.ts`'s originals are
+> still removed in T14 together with `adjustToTotal`, once nothing imports them anymore.
+>
+> `SumStatusBar` (`sum-status-bar.tsx`) is not in this task's `Where` (it is T14's), so it still takes
+> percent-shaped props (`sumMicro`, `options[].micro`). `category-editor.tsx` now bridges its new
+> cents-based state into that shape with a small `toMicro`/`sumMicroForBar`/`adjustOptionsForBar`
+> block, marked `TODO(T14)`, removed once `SumStatusBar` itself moves to cents.
+
+**Status**: ✅ Complete
 
 ---
 

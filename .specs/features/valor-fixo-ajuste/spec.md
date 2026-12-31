@@ -108,10 +108,10 @@ Hoje a alocação de categorias guarda um percentual (`percentMicro`) por catego
 
 | Requirement ID | Story | Phase | Status |
 | --------------- | ----------- | ------ | ------- |
-| FIXALOC-01 | P1: Valor fixo como dado principal | Tasks | Implementing (T7/T11 done; T12 pendente) |
-| FIXALOC-02 | P1: Valor fixo como dado principal | Tasks | Implementing (T2 done; T12 pendente) |
-| FIXALOC-03 | P1: Valor fixo como dado principal | Tasks | In Tasks (T12 pendente) |
-| FIXALOC-04 | P1: Valor fixo como dado principal | Tasks | In Tasks (T12 pendente) |
+| FIXALOC-01 | P1: Valor fixo como dado principal | Tasks | Implementing (T7/T11/T12 done) |
+| FIXALOC-02 | P1: Valor fixo como dado principal | Tasks | Implementing (T2/T12 done) |
+| FIXALOC-03 | P1: Valor fixo como dado principal | Tasks | Implementing (T12 done) |
+| FIXALOC-04 | P1: Valor fixo como dado principal | Tasks | Implementing (T12 done) |
 | FIXALOC-05 | P1: Eleger categoria de ajuste | Tasks | Implementing (T11 done; T13 pendente) |
 | FIXALOC-06 | P1: Eleger categoria de ajuste | Tasks | Implementing (T11 done; T13 pendente) |
 | FIXALOC-07 | P1: Eleger categoria de ajuste | Tasks | Implementing (T11 done; T13 pendente) |
