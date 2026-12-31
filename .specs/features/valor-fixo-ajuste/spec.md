@@ -120,7 +120,7 @@ Hoje a alocação de categorias guarda um percentual (`percentMicro`) por catego
 | FIXALOC-10 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T1/T2/T9/T16 done) |
 | FIXALOC-11 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T2/T13 done) |
 | FIXALOC-12 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T3/T4/T5/T11/T14 done) |
-| FIXALOC-13 | P1: Categoria de ajuste absorve variação | Tasks | In Tasks (T15 pendente) |
+| FIXALOC-13 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T15 done) |
 
 **ID format:** `FIXALOC-NN`
 

@@ -738,11 +738,22 @@ T12 → T15
 
 **Done when**:
 
-- [ ] Mudar o valor simulado em "Editar base" muda só a linha da categoria de ajuste; as demais mantêm o valor fixo mostrado
-- [ ] `npm run lint && npm run typecheck` passam
+- [x] Mudar o valor simulado em "Editar base" muda só a linha da categoria de ajuste; as demais mantêm o valor fixo mostrado
+- [x] `npm run lint && npm run typecheck` passam
 
 **Tests**: none
 **Gate**: build
+
+> **Note:** no code change was needed - T12 already built this live, by construction.
+> `category-editor.tsx:241-251` recomputes `targets` (`resolveCategoryTargets`) from `incomeForTargets`
+> (derived from the `income` state that "Editar base" edits) on every render; a pinned row's target
+> comes straight from `r.fixedCents` (`category-editor.tsx:248`), unaffected by that recomputation,
+> while the adjustment row's target is `income − sum of the others`, so it is the only one that moves
+> when `income` changes. `category-editor.tsx:435` (`displayCents`) renders exactly that per-row
+> target, so the row shown reacts the same way. Verified by re-reading the data flow end to end; gate
+> (`npm run lint && npm run typecheck`) re-run clean with no changes.
+
+**Status**: ✅ Complete
 
 ---
 
