@@ -38,8 +38,24 @@ To learn more about Next.js, take a look at the following resources:
 
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
-## Deploy on Vercel
+## Deploy
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Production lives in a separate repo/remote (`anonfinancedigital/anon-finance-nextjs`), deployed on Vercel, with Postgres on Neon. This working repo (`raphaelburiti/orcamento`) is the dev/personal one.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+git remote -v
+# origin -> raphaelburiti/orcamento        (this repo, dev)
+# anon   -> anonfinancedigital/anon-finance-nextjs  (production)
+```
+
+To ship a feature branch to production:
+
+1. Push the branch to `anon`: `git push anon <branch>`.
+2. Open/merge a PR on `anonfinancedigital/anon-finance-nextjs` against `anon/main` (`gh pr create --repo anonfinancedigital/anon-finance-nextjs --base main --head <branch>` — requires a GitHub account that's a collaborator there; the default `gh` login may not be). Merging triggers the Vercel deploy.
+3. If the branch added a Drizzle migration, run it against the **production** database before/alongside the deploy — Vercel's build does not run migrations automatically:
+   ```bash
+   DATABASE_URL="<production connection string from console.neon.tech, production branch>" npm run db:migrate
+   ```
+   Verify with a quick check in the Neon SQL editor, e.g. `select to_regclass('public.<new_table>');`.
+
+The easiest way to deploy a Next.js app from scratch is the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme). Check out the [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
