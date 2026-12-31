@@ -1,0 +1,576 @@
+# Valor Fixo com Categoria de Ajuste Tasks
+
+## Execution Protocol (MANDATORY -- do not skip)
+
+Implement these tasks with the `tlc-spec-driven` skill: **activate it by name and follow its Execute flow and Critical Rules.** Do not search for skill files by filesystem path. The skill is the source of truth for the full flow (per-task cycle, sub-agent delegation, adequacy review, Verifier, discrimination sensor).
+
+**If the skill cannot be activated, STOP and tell the user - do not proceed without it.**
+
+---
+
+**Design**: `.specs/features/valor-fixo-ajuste/design.md`
+**Status**: Approved
+
+---
+
+## Test Coverage Matrix
+
+> Generated from codebase sampling (`package.json`, `vitest.config.ts`, `AGENTS.md`, `.specs/STATE.md` AD-005) — confirm before Execute.
+> Guidelines found: `AGENTS.md` (e2e Playwright suspenso — AD-005: nenhum e2e novo, UI por inspeção de código `file:line`), `vitest.config.ts` (projetos `unit`/`integration`), `.specs/STATE.md` AD-005/AD-011 (servidor nunca valida regra que dependa de receita em claro).
+
+| Code Layer | Required Test Type | Coverage Expectation | Location Pattern | Run Command |
+| ---------- | ------------------- | --------------------- | ----------------- | ------------- |
+| Domínio puro (`src/lib/domain/*.ts`) | unit | Todo branch; 1:1 com os ACs do spec (FIXALOC-01..13) e todo edge case listado (clamp em 0, caminho legado, sem categoria de ajuste) | `src/lib/domain/*.test.ts` | `npm run test:unit` |
+| Cifragem/vault (`src/lib/vault/seal-categories.ts`, `src/lib/vault/seal.ts`) | unit | Cada novo campo (`fixedChange`/`adjustmentChange`) só aparece quando muda no mês corrente, como já testado para `percentChange` | `src/lib/vault/*.test.ts` | `npm run test:unit` |
+| Validação (`src/lib/validation/category.ts`) | unit | Toda regra nova (no máximo uma `isAdjustment: true`, `fixedCents` obrigatório fora da categoria de ajuste) + regras já cobertas hoje (nomes, subcategorias) | `src/lib/validation/*.test.ts` | `npm run test:unit` |
+| Repositório (`src/lib/db/repos/categories.ts`) | integration | Caminhos de leitura/escrita das duas tabelas novas; upsert por mês corrente; exclusão lógica de categoria de ajuste | `src/lib/db/repos/*.int.test.ts` | `npm run test:int` |
+| Server Action / schema estrutural (`src/actions/categories-sealed.ts`, `src/lib/validation/category-sealed.ts`) | integration | Novo shape (`fixedChange`/`adjustmentChange`) aceito e rejeitado conforme estrutura, fim a fim via a action | `src/actions/*.int.test.ts` | `npm run test:int` |
+| Schema/migração Drizzle (`src/lib/db/schema.ts`, `drizzle/*.sql`) | none | Build gate only (coberto indiretamente pelos testes de integração, que rodam contra o schema migrado) | `drizzle/*.sql` | `npm run typecheck` |
+| UI (`src/components/category-editor.tsx` e correlatos) | none | AD-005: e2e suspenso; evidência de UI por inspeção de código (`file:line`) no Verifier, não por teste automatizado | `src/components/*.tsx` | `npm run lint && npm run typecheck` |
+
+**Nota de ambiente (memória do projeto, não do codebase):** rodar `test:int` com Node 20 (o shell do projeto tem Node 18 por padrão) e com uma `DATABASE_URL` de teste privada (`*_test` isolado), para não colidir com sessões paralelas em `orcamento_test`.
+
+## Gate Check Commands
+
+> Generated from `package.json` scripts — confirm before Execute.
+
+| Gate Level | When to Use | Command |
+| ---------- | ------------ | ------- |
+| Quick | Após tarefas só de domínio/validação/vault (unit) | `npm run test:unit` |
+| Full | Após tarefas de repositório/Server Action (integration) | `npm run test:unit && npm run test:int` |
+| Build | Após tarefas de schema/migração/UI (sem teste automatizado) | `npm run lint && npm run typecheck` |
+
+---
+
+## Execution Plan
+
+Phases are ordered and run sequentially - each phase completes before the next begins, and tasks within a phase execute in order.
+
+### Phase 1: Domínio puro (cálculo e regras, sem I/O)
+
+```
+T1 → T2
+T3 → T4 → T5
+```
+
+### Phase 2: Cifragem, schema, repositório e validação
+
+```
+T1 → T6 → T7 → T9 → T10
+T8 → T9
+T2 → T11
+T3 → T11
+```
+
+### Phase 3: UI (CategoryEditor e correlatos)
+
+```
+T11 → T12
+T2 → T12
+T12 → T13 → T14
+T7 → T14
+T10 → T14
+T2 → T15
+T12 → T15
+```
+
+---
+
+## Task Breakdown
+
+### T1: Vigência de valor fixo e de categoria de ajuste (`fixed-history.ts`)
+
+**What**: Criar `src/lib/domain/fixed-history.ts` com `FixedVersion`, `AdjustmentVersion`, `resolveFixed` e `resolveAdjustment`, no mesmo formato de `percent-history.ts` (maior `fromMonth` ≤ mês vence; `resolveAdjustment` retorna `false` sem versão aplicável).
+**Where**: `src/lib/domain/fixed-history.ts`
+**Depends on**: None
+**Reuses**: `src/lib/domain/percent-history.ts` (formato, `monthStartOf`)
+**Requirement**: FIXALOC-09, FIXALOC-10
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [x] `resolveFixed`/`resolveAdjustment` implementados com a mesma regra de `resolvePercent`
+- [x] Testes cobrem: nenhuma versão, uma versão, várias versões com `fromMonth` fora de ordem, versão futura ignorada
+- [x] `npm run test:unit` passa
+
+**Tests**: unit
+**Gate**: quick
+
+**Status**: ✅ Complete
+
+---
+
+### T2: `resolveCategoryTargets` e `buildMonthlySummary` com os três caminhos de cálculo
+
+**What**: Em `src/lib/domain/budget.ts`, adicionar `fixedCentsResolved?: number | null` e `isAdjustment?: boolean` a `Category`; criar `resolveCategoryTargets(categories, incomeCents)` (two-pass: alvo de cada categoria não-ajuste = fixo resolvido OU `allocateCents(income, percentMicro)` legado; alvo da categoria de ajuste = `max(0, income − soma das demais)`, com `adjustmentClamped` quando o bruto seria negativo); `buildMonthlySummary` passa a usar esses alvos em vez de `allocateCents` direto.
+**Where**: `src/lib/domain/budget.ts`
+**Depends on**: T1
+**Reuses**: `allocateCents`, `mulDivRound` (`budget.ts:69`), tipos de `fixed-history.ts`
+**Requirement**: FIXALOC-02, FIXALOC-09, FIXALOC-10, FIXALOC-11
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] Categoria não-ajuste com valor fixo resolvido ignora mudança de receita (alvo não muda quando só `incomeCents` muda)
+- [ ] Categoria de ajuste = `income − soma das demais`, recalculada a cada chamada
+- [ ] Alvo da categoria de ajuste trava em 0 e `adjustmentClamped: true` quando o bruto seria negativo
+- [ ] Categoria sem versão de `category_fixed`/`category_adjustment` cai no cálculo legado por percentual, idêntico ao comportamento atual
+- [ ] `buildMonthlySummary` continua reportando `targetCents`/`remainingCents`/`overspent`/`exceeded` corretamente com os novos alvos
+- [ ] `npm run test:unit` passa
+
+**Tests**: unit
+**Gate**: quick
+
+---
+
+### T3: Rebalanceamento em centavos, substituindo `adjustToTotal`/`defaultAdjustIndex`/`resolveAdjustKey`
+
+**What**: Criar `src/lib/domain/fixed-sum.ts` com o equivalente em centavos do rebalanceamento manual de hoje (uma categoria absorve a diferença até a soma fechar com a receita), usado só quando nenhuma categoria é a de ajuste. Remover `adjustToTotal`, `defaultAdjustIndex` e `resolveAdjustKey` de `src/lib/domain/percent.ts` (órfãos: percentual deixa de ser a fonte editável) e seus testes de `percent.test.ts`.
+**Where**: `src/lib/domain/fixed-sum.ts`
+**Depends on**: None
+**Reuses**: Fórmula de `adjustToTotal` (`percent.ts:47-51`), mesma ideia em centavos em vez de micro-percentual
+**Requirement**: FIXALOC-12
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] Nova função resolve a categoria escolhida para fechar a soma com a receita, em centavos, com erro quando o resultado ficaria negativo, com testes em `fixed-sum.test.ts`
+- [ ] `adjustToTotal`/`defaultAdjustIndex`/`resolveAdjustKey` e seus testes removidos de `src/lib/domain/percent.ts`/`percent.test.ts`
+- [ ] `npm run test:unit` passa
+
+**Tests**: unit
+**Gate**: quick
+
+---
+
+### T4: `sum-warning.ts` compara soma de categorias fixas contra a receita, em centavos
+
+**What**: Reescrever `sumGap` (ou equivalente) em `src/lib/domain/sum-warning.ts` para comparar `sumCents` (soma das categorias não-ajuste) contra `incomeCents` diretamente, substituindo a comparação por percentual (`sumMicro` vs `TOTAL_MICRO`). Usado só no caso "sem categoria de ajuste eleita" (FIXALOC-12).
+**Where**: `src/lib/domain/sum-warning.ts`
+**Depends on**: T3
+**Reuses**: Textos e tom (`over`/`under`/`exact`) de `sumGap` atual
+**Requirement**: FIXALOC-12
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] `sumGap`-equivalente recebe soma e receita em centavos e devolve a mesma forma de resultado (direção + texto)
+- [ ] `sum-warning.test.ts` atualizado cobrindo exato, acima e abaixo da receita
+- [ ] `npm run test:unit` passa
+
+**Tests**: unit
+**Gate**: quick
+
+---
+
+### T5: `allocation-view.ts` com a regra de conclusão em centavos
+
+**What**: Atualizar `allocationView` em `src/lib/domain/allocation-view.ts` para que `complete`/`saveDisabled`/`saveHint`/`showAdjust` reflitam: sempre completo quando há uma categoria de ajuste eleita; `sumCents === incomeCents` quando não há (em vez de `sumMicro === TOTAL_MICRO`). Texto de `saveHint` passa de "Some 100% para salvar" para o equivalente em receita.
+**Where**: `src/lib/domain/allocation-view.ts`
+**Depends on**: T4
+**Reuses**: Estrutura atual de `AllocationView` e `allocationView()`
+**Requirement**: FIXALOC-12
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] Com categoria de ajuste eleita, `saveDisabled` é sempre `false` (quando há ao menos 1 linha) e `showAdjust` é `false` (a barra de rebalanceamento manual não aparece)
+- [ ] Sem categoria de ajuste eleita, mantém o comportamento equivalente ao atual, mas comparando centavos
+- [ ] `allocation-view.test.ts` atualizado
+- [ ] `npm run test:unit` passa
+
+**Tests**: unit
+**Gate**: quick
+
+---
+
+### T6: DTOs do cofre ganham `fixedVersions`/`isAdjustmentVersions`/`fixedChange`/`adjustmentChange`
+
+**What**: Em `src/lib/vault/seal.ts`, adicionar `fieldAad.fixed(userId, categoryId, fromMonth)` (mesmo padrão de `fieldAad.percent`). Em `src/lib/vault/types.ts`, estender `CategorySetDto.items[]` com `fixedChange?: { fromMonth: string; fixedCt: Ct }` e `adjustmentChange?: { fromMonth: string; isAdjustment: boolean }`; estender `MonthPayload["categories"][]` com `fixedVersions: { fromMonth: string; fixedCt: Ct }[]` e `adjustmentVersions: { fromMonth: string; isAdjustment: boolean }[]`. `ExportPayload`/`ImportPayload`/`LegacyPlain`/`LegacyPackage` **não** mudam (fora de escopo).
+**Where**: `src/lib/vault/types.ts`
+**Depends on**: T1
+**Reuses**: `fieldAad.percent` (`seal.ts`), forma de `versions`/`percentChange` em `types.ts`
+**Requirement**: FIXALOC-08
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] `fieldAad.fixed` adicionado em `src/lib/vault/seal.ts`, mesmo formato de AAD de `fieldAad.percent`
+- [ ] Tipos novos em `types.ts` compilam e não quebram nenhum uso existente de `CategorySetDto`/`MonthPayload`
+- [ ] `npm run typecheck` passa
+
+**Tests**: none
+**Gate**: build
+
+---
+
+### T7: `sealCategorySet` cifra `fixedChange`/`adjustmentChange` só quando mudam no mês corrente
+
+**What**: Estender `CategoryDraft` (`seal-categories.ts`) com `fixedCents?: number` e `isAdjustment: boolean`; estender `sealCategorySet` para receber `currentFixed`/`currentAdjustment` (mapas por categoria) e produzir `fixedChange`/`adjustmentChange` no item cifrado, só quando o valor em força no mês corrente difere do novo — mesmo padrão do bloco `percentChange` (`seal-categories.ts:38-43,58`).
+**Where**: `src/lib/vault/seal-categories.ts`
+**Depends on**: T6
+**Reuses**: Bloco `percentChange` existente, `centsCodec`
+**Requirement**: FIXALOC-01, FIXALOC-08
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] `fixedChange` só aparece quando o valor fixo resolvido no mês corrente muda (categoria nova sempre manda)
+- [ ] `adjustmentChange` só aparece quando a marcação resolvida no mês corrente muda
+- [ ] Categoria marcada como ajuste nunca recebe `fixedChange` (seu valor não é cifrado/salvo, é sempre derivado)
+- [ ] `seal-categories.test.ts` atualizado: categoria nova, valor igual ao em força (sem change), valor diferente (com change), troca de categoria de ajuste
+- [ ] `npm run test:unit` passa
+
+**Tests**: unit
+**Gate**: quick
+
+---
+
+### T8: Tabelas `category_fixed` e `category_adjustment` + migração Drizzle
+
+**What**: Adicionar `categoryFixed` e `categoryAdjustment` a `src/lib/db/schema.ts`, exatamente como especificado em `design.md` (Data Models): chave composta `(category_id, from_month)`, `fixed_cents`/`fixed_ct` com XOR check e `is_adjustment` plano, ambas com o check `EXTRACT(DAY FROM from_month) = 1`. Gerar a migração com `npm run db:generate`.
+**Where**: `src/lib/db/schema.ts`, nova migração em `drizzle/`
+**Depends on**: None
+**Reuses**: `categoryPercent` (`schema.ts:64-85`) como modelo estrutural
+**Requirement**: FIXALOC-08
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] Tabelas definidas com os mesmos checks/PK de `category_percent`, adaptados
+- [ ] Migração gerada e revisada (SQL confere com o design)
+- [ ] `npm run typecheck` passa
+
+**Tests**: none
+**Gate**: build
+
+---
+
+### T9: `categoriesRepo` lê e escreve as duas tabelas novas
+
+**What**: Em `src/lib/db/repos/categories.ts`, estender `listForMonthSealed` para trazer `fixedVersions`/`adjustmentVersions` por categoria (mesma forma de query de `categoryPercent`, linhas 46-55); estender `replaceSetSealed` para fazer upsert de `category_fixed`/`category_adjustment` na mesma transação, mesmo padrão do bloco `percentChange` (linhas 189-198), incluindo não gravar `fixedChange` para a categoria de ajuste.
+**Where**: `src/lib/db/repos/categories.ts`
+**Depends on**: T7, T8
+**Reuses**: Toda a estrutura de `listForMonthSealed`/`replaceSetSealed` existente
+**Requirement**: FIXALOC-08, FIXALOC-09, FIXALOC-10
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] `listForMonthSealed` devolve `fixedVersions`/`adjustmentVersions` de cada categoria, na mesma transação/consulta em lote de hoje
+- [ ] `replaceSetSealed` grava as duas tabelas atomicamente junto com `category`/`category_percent`/`subcategory`
+- [ ] `categories.sealed.int.test.ts` cobre: salvar valor fixo novo, trocar categoria de ajuste, excluir (soft delete) a categoria de ajuste e confirmar que nenhuma outra herda a marca automaticamente
+- [ ] `npm run test:unit && npm run test:int` passam
+
+**Tests**: integration
+**Gate**: full
+
+---
+
+### T10: Schema estrutural da Server Action aceita `fixedChange`/`adjustmentChange`
+
+**What**: Estender `sealedCategorySetSchema` (`src/lib/validation/category-sealed.ts`) para aceitar `fixedChange?: { fromMonth: string; fixedCt: ciphertext }` e `adjustmentChange?: { fromMonth: string; isAdjustment: boolean }` no item, mesma forma estrutural de `percentChange`. Estender os testes de `src/actions/categories-sealed.int.test.ts` para os novos campos (aceito/rejeitado por forma).
+**Where**: `src/lib/validation/category-sealed.ts`
+**Depends on**: T9
+**Reuses**: Bloco `percentChange` de `category-sealed.ts:31-33`
+**Requirement**: FIXALOC-08
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] `fixedChange`/`adjustmentChange` opcionais, validados por forma (ciphertext bem formado; `isAdjustment` booleano)
+- [ ] `categories-sealed.int.test.ts` estendido: action aceita um payload com os novos campos e rejeita um malformado
+- [ ] `npm run test:int` passa
+
+**Tests**: integration
+**Gate**: full
+
+---
+
+### T11: Validação do conjunto de categorias no cliente usa valor fixo + no máximo uma categoria de ajuste
+
+**What**: Reescrever `validateCategorySet` (`budget.ts`) e `categorySetSchema` (`validation/category.ts`) para trocar a regra "soma dos percentuais = 100%" por "no máximo uma categoria com `isAdjustment: true`" (mantendo as regras de nome/subcategoria intactas); o campo numérico por item passa a ser `fixedCents` (obrigatório fora da categoria de ajuste) em vez de `percentMicro`.
+**Where**: `src/lib/validation/category.ts`
+**Depends on**: T2, T3
+**Reuses**: Estrutura atual de `validateCategorySet`/`categorySetSchema` (`superRefine`, `fieldErrors`)
+**Requirement**: FIXALOC-01, FIXALOC-05, FIXALOC-06, FIXALOC-07
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] `validateCategorySet` (`src/lib/domain/budget.ts`) troca a regra de soma por "no máximo uma `isAdjustment: true`"
+- [ ] Duas categorias marcadas como ajuste no mesmo conjunto é rejeitado com mensagem clara
+- [ ] Zero categorias de ajuste é aceito pela regra de nome/subcategoria (a checagem de soma == receita fica só no cliente, em `allocationView`, por depender de receita — AD-011)
+- [ ] Nomes/subcategorias continuam validados como hoje; `category.test.ts` atualizado
+- [ ] `npm run test:unit` passa
+
+**Tests**: unit
+**Gate**: quick
+
+---
+
+### T12: Campo R$ vira a entrada principal; percentual vira somente leitura
+
+**What**: Em `category-editor.tsx`, trocar `changeAmount`/`row.percent` como fonte editável: o campo "Valor previsto (R$)" passa a aceitar digitação direta (`fixedCents`, usando `parseBRL`), e o campo "Alocação (%)" passa a ser somente leitura, mostrando o percentual derivado do alvo resolvido (`microFromCents`) ou "—" quando não há receita de referência.
+**Where**: `src/components/category-editor.tsx`
+**Depends on**: T2, T11
+**Reuses**: `InputAffix`, `parseBRL`, `microFromCents`, estrutura de linhas existente
+**Requirement**: FIXALOC-01, FIXALOC-02, FIXALOC-03, FIXALOC-04
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] Digitar no campo R$ atualiza o estado da linha; o campo % correspondente não aceita input e reflete o valor derivado
+- [ ] Sem receita de referência, o percentual mostra "—" em vez de erro
+- [ ] `npm run lint && npm run typecheck` passam
+
+**Tests**: none
+**Gate**: build
+
+---
+
+### T13: Toggle "Categoria de ajuste" exclusivo; campo R$ da categoria de ajuste vira computado
+
+**What**: Adicionar, ao lado do toggle "Investimento", um novo `Switch` "Categoria de ajuste" por linha; ativá-lo desmarca automaticamente qualquer outra linha marcada (no máximo uma). Quando uma linha é a categoria de ajuste, seu campo R$ vira somente leitura, mostrando o alvo computado (`income − soma das demais`) e, quando travado em 0 (`adjustmentClamped`), um alerta visível na própria linha.
+**Where**: `src/components/category-editor.tsx`
+**Depends on**: T12
+**Reuses**: `Switch` (padrão do toggle `isInvestment`), `AlertCircleIcon` já importado
+**Requirement**: FIXALOC-05, FIXALOC-06, FIXALOC-07, FIXALOC-11
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] Ativar o toggle em uma linha desativa qualquer outra linha antes marcada
+- [ ] Linha marcada como ajuste: campo R$ não aceita digitação, mostra o valor computado
+- [ ] `adjustmentClamped` mostra o alerta "A soma das categorias fixas passa da receita de referência" na linha
+- [ ] `npm run lint && npm run typecheck` passam
+
+**Tests**: none
+**Gate**: build
+
+---
+
+### T14: `save()` envia `fixedCents`/`isAdjustment`; barra de status usa o rebalanceamento em centavos
+
+**What**: Atualizar `save()` em `category-editor.tsx` para montar o payload com `fixedCents` por linha não-ajuste e `isAdjustment`, chamando a versão estendida de `sealCategorySet` (T7) com os mapas `currentFixed`/`currentAdjustment` resolvidos de `categories`. Atualizar `sum-status-bar.tsx` para usar o rebalanceamento em centavos (T3/T4) em vez do percentual, só quando `showAdjust` indicar que não há categoria de ajuste eleita (T5). Atualizar o texto de ajuda sob a tabela ("Alterar o percentual ou o valor atualiza o outro...") para refletir que o percentual é só informativo.
+**Where**: `src/components/category-editor.tsx`, `src/components/sum-status-bar.tsx`
+**Depends on**: T7, T10, T13
+**Reuses**: Estrutura atual de `save()`, `SumStatusBar`
+**Requirement**: FIXALOC-08, FIXALOC-12
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] Payload enviado ao servidor inclui `fixedCents`/`isAdjustment` por categoria, via `sealCategorySet` estendido
+- [ ] Sem categoria de ajuste eleita, a barra de status mostra o gap em R$ (não mais em %) e o botão de rebalanceamento usa a função em centavos
+- [ ] Texto de ajuda atualizado
+- [ ] `npm run lint && npm run typecheck` passam
+
+**Tests**: none
+**Gate**: build
+
+---
+
+### T15: "Editar base" recalcula a categoria de ajuste ao vivo
+
+**What**: Garantir que a edição simulada da receita de referência ("Editar base", estado local `income` em `category-editor.tsx`) recalcula os alvos via `resolveCategoryTargets` (T2) a cada mudança — a categoria de ajuste muda, as demais (com valor fixo resolvido) não, exatamente como uma mudança real de receita mês a mês acionaria.
+**Where**: `src/components/category-editor.tsx`
+**Depends on**: T2, T12
+**Reuses**: Estado `income`/`setIncome` já existente, `ReferenceIncomeCard`
+**Requirement**: FIXALOC-13
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] Mudar o valor simulado em "Editar base" muda só a linha da categoria de ajuste; as demais mantêm o valor fixo mostrado
+- [ ] `npm run lint && npm run typecheck` passam
+
+**Tests**: none
+**Gate**: build
+
+---
+
+## Phase Execution Map
+
+Visual representation of task ordering. Phases run in sequence, and tasks within a phase run in order:
+
+```
+Phase 1 → Phase 2 → Phase 3
+
+Phase 1:  T1 ------→ T2
+          T3 ------→ T4 ------→ T5
+Phase 2:  T1 ------→ T6 ------→ T7 ------→ T9 ------→ T10
+          T8 ------------------→ T9
+          T2 ------→ T11
+          T3 ------→ T11
+Phase 3:  T11 -----→ T12 ------→ T13 ------→ T14
+          T2 ------→ T12 ------→ T15
+          T7 ------------------------------→ T14
+          T10 -----------------------------→ T14
+```
+
+Execution is strictly sequential within a phase - there is no intra-phase parallelism. A single agent (or batch worker) works one task at a time, in order. Within Phase 1, `T1→T2` and `T3→T4→T5` are two independent chains executed one after the other (e.g. T1, T2, T3, T4, T5); same for Phase 2 (`T6→T7`, `T8` before `T9`, then `T10`, then `T11`, which only needs T2/T3 from Phase 1) and Phase 3 (`T12`, then `T13→T14` and `T15`; T14 also needs T7/T10 from Phase 2, already done by the time Phase 3 starts).
+
+**How phase-based execution works:**
+
+At Execute, the agent counts total tasks and packs phases into **task-budgeted batches** (~7 tasks
+per worker, whole phases - the benchmarked sweet spot is ~20 tasks → ~3 workers). A **phase** is the
+semantic/dependency unit; a **batch** is one or more *consecutive whole phases* assigned to one
+worker. The cut only ever lands on a phase boundary - a phase is never split across workers. When
+packing yields more than one batch (> ~8 tasks), the agent offers to dispatch batch sub-agents.
+Batches run sequentially: each worker executes ALL its tasks in order, then reports a compact summary
+before the next batch starts.
+
+This feature has 15 tasks across 3 phases (5 + 6 + 4) — packs into 2-3 batches; the agent will offer sub-agent dispatch before Execute.
+
+---
+
+## Task Granularity Check
+
+| Task | Scope | Status |
+| ---- | ----- | ------ |
+| T1: `fixed-history.ts` (2 funções + 2 tipos) | 1 arquivo, 1 conceito (vigência) | ✅ Granular |
+| T2: `resolveCategoryTargets` + `buildMonthlySummary` | 1 arquivo, 1 função nova + 1 ajustada | ✅ Granular |
+| T3: Rebalanceamento em centavos | 1 arquivo novo + remoção em 1 arquivo | ✅ Granular |
+| T4: `sum-warning.ts` em centavos | 1 arquivo, 1 função | ✅ Granular |
+| T5: `allocation-view.ts` em centavos | 1 arquivo, 1 função | ✅ Granular |
+| T6: DTOs do cofre (`seal.ts`, `types.ts`) | 2 arquivos, só tipos/AAD | ✅ Granular (coeso: mesmo conceito, sem lógica) |
+| T7: `sealCategorySet` estendido | 1 arquivo, 1 função | ✅ Granular |
+| T8: Schema + migração | 1 arquivo + 1 migração gerada | ✅ Granular |
+| T9: `categoriesRepo` leitura+escrita | 1 arquivo, 2 funções do mesmo repo | ✅ Granular (coeso: mesma transação) |
+| T10: Schema estrutural da action | 1 arquivo | ✅ Granular |
+| T11: Validação de conjunto | 2 arquivos (domínio + schema), 1 conceito | ✅ Granular (coeso: mesma regra) |
+| T12: Campo R$ editável / % somente leitura | 1 arquivo, 1 comportamento | ✅ Granular |
+| T13: Toggle categoria de ajuste | 1 arquivo, 1 comportamento | ✅ Granular |
+| T14: `save()` + barra de status | 2 arquivos, 1 fluxo (salvar) | ✅ Granular (coeso: mesmo fluxo) |
+| T15: Recalcular com "Editar base" | 1 arquivo, 1 comportamento | ✅ Granular |
+
+---
+
+## Diagram-Definition Cross-Check
+
+| Task | Depends On (task body) | Diagram Shows | Status |
+| ---- | ----------------------- | --------------- | ------ |
+| T1 | None | — | ✅ Match |
+| T2 | T1 | T1 → T2 | ✅ Match |
+| T3 | None | — | ✅ Match |
+| T4 | T3 | T3 → T4 | ✅ Match |
+| T5 | T4 | T4 → T5 | ✅ Match |
+| T6 | T1 | (cross-phase, não desenhado na Phase 2) | ✅ Match (dependência para trás, fora da fase, permitida) |
+| T7 | T6 | T6 → T7 | ✅ Match |
+| T8 | None | — | ✅ Match |
+| T9 | T7, T8 | T7 → T9, T8 → T9 | ✅ Match |
+| T10 | T9 | T9 → T10 | ✅ Match |
+| T11 | T2, T3 | (cross-phase, não desenhado na Phase 2) | ✅ Match (dependência para trás, fora da fase, permitida) |
+| T12 | T2, T11 | (cross-phase, não desenhado na Phase 3) | ✅ Match (dependência para trás, fora da fase, permitida) |
+| T13 | T12 | T12 → T13 | ✅ Match |
+| T14 | T7, T10, T13 | T13 → T14 (T7/T10 cross-phase, não redesenhados) | ✅ Match |
+| T15 | T2, T12 | T12 → T15 (T2 cross-phase, não redesenhado) | ✅ Match |
+
+**Rules check**: nenhuma tarefa depende de uma tarefa de fase posterior; toda seta do diagrama corresponde a um `Depends on` do corpo da tarefa.
+
+---
+
+## Test Co-location Validation
+
+| Task | Code Layer Created/Modified | Matrix Requires | Task Says | Status |
+| ---- | ---------------------------- | ----------------- | ----------- | ------ |
+| T1: `fixed-history.ts` | Domínio puro | unit | unit | ✅ OK |
+| T2: `budget.ts` | Domínio puro | unit | unit | ✅ OK |
+| T3: `fixed-sum.ts`/`percent.ts` | Domínio puro | unit | unit | ✅ OK |
+| T4: `sum-warning.ts` | Domínio puro | unit | unit | ✅ OK |
+| T5: `allocation-view.ts` | Domínio puro | unit | unit | ✅ OK |
+| T6: `seal.ts`/`types.ts` | Entity/config (tipos e AAD) | none | none | ✅ OK |
+| T7: `seal-categories.ts` | Cifragem/vault | unit | unit | ✅ OK |
+| T8: `schema.ts` + migração | Schema/migração | none | none | ✅ OK |
+| T9: `categories.ts` (repo) | Repositório | integration | integration | ✅ OK |
+| T10: `category-sealed.ts` + action | Server Action / schema estrutural | integration | integration | ✅ OK |
+| T11: `budget.ts`/`category.ts` (validação) | Validação | unit | unit | ✅ OK |
+| T12: `category-editor.tsx` | UI | none | none | ✅ OK |
+| T13: `category-editor.tsx` | UI | none | none | ✅ OK |
+| T14: `category-editor.tsx`/`sum-status-bar.tsx` | UI | none | none | ✅ OK |
+| T15: `category-editor.tsx` | UI | none | none | ✅ OK |
+
+**Rules check**: nenhum `Tests: none` fora do que a matriz permite (UI e entity/config); nenhuma tarefa adia teste para "outra tarefa" sem justificativa da matriz.
+
+---
+
+## Requirement Traceability (atualização)
+
+| Requirement ID | Covered by |
+| --------------- | ----------- |
+| FIXALOC-01 | T7, T11, T12 |
+| FIXALOC-02 | T2, T12 |
+| FIXALOC-03 | T12 |
+| FIXALOC-04 | T12 |
+| FIXALOC-05 | T11, T13 |
+| FIXALOC-06 | T11, T13 |
+| FIXALOC-07 | T11, T13 |
+| FIXALOC-08 | T6, T7, T8, T9, T10, T14 |
+| FIXALOC-09 | T1, T2, T9 |
+| FIXALOC-10 | T1, T2, T9 |
+| FIXALOC-11 | T2, T13 |
+| FIXALOC-12 | T3, T4, T5, T11, T14 |
+| FIXALOC-13 | T15 |
+
+**Coverage**: 13 total, 13 mapped to tasks, 0 unmapped.
