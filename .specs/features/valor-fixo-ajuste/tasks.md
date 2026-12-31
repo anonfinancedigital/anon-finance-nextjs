@@ -60,6 +60,9 @@ T1 → T6 → T7 → T9 → T10
 T8 → T9
 T2 → T11
 T3 → T11
+T1 → T16
+T6 → T16
+T9 → T16
 ```
 
 ### Phase 3: UI (CategoryEditor e correlatos)
@@ -67,6 +70,7 @@ T3 → T11
 ```
 T11 → T12
 T2 → T12
+T16 → T12
 T12 → T13 → T14
 T7 → T14
 T10 → T14
@@ -539,11 +543,38 @@ T12 → T15
 
 ---
 
+### T16: `openMonth` decifra e resolve `fixedVersions`/`adjustmentVersions` em `Category`
+
+> **Adicionada durante a Execute (gap descoberto pelo worker da Fase 2):** nenhuma task original cobria o lado de leitura/decifragem — `resolveCategoryTargets` (T2) e a UI (T12+) precisam de `Category.fixedCentsResolved`/`isAdjustment` já resolvidos para o mês em exibição, mas nada decifrava `fixedVersions`/`adjustmentVersions` (escritos por T9) e os resolvia via `resolveFixed`/`resolveAdjustment` (T1). `openMonth` já faz exatamente esse papel para `percentMicro` (via `resolvePercent`, `src/lib/vault/open.ts:47`) — falta o equivalente para os dois campos novos. Pertence à Fase 2 (camada de cofre/decifragem), não à UI; roda antes de T12 para que a UI já receba os campos prontos.
+
+**What**: Em `openMonth` (`src/lib/vault/open.ts`), decifrar `c.fixedVersions`/`c.adjustmentVersions` (campos opcionais em `MonthPayload`, per T6's SPEC_DEVIATION — ausentes = `[]`) com `centsCodec`/`fieldAad.fixed` e os valores booleanos planos de `adjustmentVersions`, resolver cada um com `resolveFixed`/`resolveAdjustment` (`fixed-history.ts`, T1) para `resolveAt`, e atribuir a `Category.fixedCentsResolved`/`Category.isAdjustment` no objeto retornado — mesmo padrão de `percent`/`percentMicro`/`hasPercent` já existente nas linhas 32-57.
+**Where**: `src/lib/vault/open.ts`
+**Depends on**: T1, T6, T9
+**Reuses**: Bloco de resolução de `percent` (`open.ts:32-57`), `resolveFixed`/`resolveAdjustment` (T1), `fieldAad.fixed` (T6)
+**Requirement**: FIXALOC-09, FIXALOC-10
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] `openMonth` devolve `fixedCentsResolved`/`isAdjustment` corretos por categoria, para o mês pedido (`resolveAt`), a partir das vigências cifradas
+- [ ] Categoria sem nenhuma vigência de `category_fixed`/`category_adjustment` (ainda no caminho legado) devolve `fixedCentsResolved: null`/`isAdjustment: false`, sem quebrar `resolveCategoryTargets`
+- [ ] `open.test.ts` atualizado cobrindo: categoria fixa resolvida, categoria de ajuste resolvida, categoria sem nenhuma das duas (legado)
+- [ ] `npm run test:unit` passa
+
+**Tests**: unit
+**Gate**: quick
+
+---
+
 ### T12: Campo R$ vira a entrada principal; percentual vira somente leitura
 
 **What**: Em `category-editor.tsx`, trocar `changeAmount`/`row.percent` como fonte editável: o campo "Valor previsto (R$)" passa a aceitar digitação direta (`fixedCents`, usando `parseBRL`), e o campo "Alocação (%)" passa a ser somente leitura, mostrando o percentual derivado do alvo resolvido (`microFromCents`) ou "—" quando não há receita de referência.
 **Where**: `src/components/category-editor.tsx`
-**Depends on**: T2, T11
+**Depends on**: T2, T11, T16
 **Reuses**: `InputAffix`, `parseBRL`, `microFromCents`, estrutura de linhas existente
 **Requirement**: FIXALOC-01, FIXALOC-02, FIXALOC-03, FIXALOC-04
 
@@ -651,13 +682,19 @@ Phase 2:  T1 ------→ T6 ------→ T7 ------→ T9 ------→ T10
           T8 ------------------→ T9
           T2 ------→ T11
           T3 ------→ T11
+          T1 ------→ T16
+          T6 ------→ T16
+          T9 ------→ T16
 Phase 3:  T11 -----→ T12 ------→ T13 ------→ T14
           T2 ------→ T12 ------→ T15
+          T16 -----→ T12
           T7 ------------------------------→ T14
           T10 -----------------------------→ T14
 ```
 
-Execution is strictly sequential within a phase - there is no intra-phase parallelism. A single agent (or batch worker) works one task at a time, in order. Within Phase 1, `T1→T2` and `T3→T4→T5` are two independent chains executed one after the other (e.g. T1, T2, T3, T4, T5); same for Phase 2 (`T6→T7`, `T8` before `T9`, then `T10`, then `T11`, which only needs T2/T3 from Phase 1) and Phase 3 (`T12`, then `T13→T14` and `T15`; T14 also needs T7/T10 from Phase 2, already done by the time Phase 3 starts).
+Execution is strictly sequential within a phase - there is no intra-phase parallelism. A single agent (or batch worker) works one task at a time, in order. Within Phase 1, `T1→T2` and `T3→T4→T5` are two independent chains executed one after the other (e.g. T1, T2, T3, T4, T5); same for Phase 2 (`T6→T7`, `T8` before `T9`, then `T10`, then `T11`, which only needs T2/T3 from Phase 1, then `T16`, which needs T1/T6/T9) and Phase 3 (`T12`, then `T13→T14` and `T15`; T14 also needs T7/T10 from Phase 2, already done by the time Phase 3 starts).
+
+**T16 added during Execute** (see its note in Task Breakdown): a Phase-2 vault/decryption task discovered missing while Phase 2 ran — `openMonth` needed to resolve the new encrypted versions into `Category.fixedCentsResolved`/`isAdjustment`, the same way it already resolves percent. It belongs to Phase 2 and runs before Phase 3 (T12 depends on it), even though its task number is 16.
 
 **How phase-based execution works:**
 
@@ -669,7 +706,7 @@ packing yields more than one batch (> ~8 tasks), the agent offers to dispatch ba
 Batches run sequentially: each worker executes ALL its tasks in order, then reports a compact summary
 before the next batch starts.
 
-This feature has 15 tasks across 3 phases (5 + 6 + 4) — packs into 2-3 batches; the agent will offer sub-agent dispatch before Execute.
+This feature has 16 tasks across 3 phases (5 + 7 + 4, after T16 was added to Phase 2 during Execute) — packs into 2-3 batches; the agent will offer sub-agent dispatch before Execute.
 
 ---
 
@@ -688,6 +725,7 @@ This feature has 15 tasks across 3 phases (5 + 6 + 4) — packs into 2-3 batches
 | T9: `categoriesRepo` leitura+escrita | 1 arquivo, 2 funções do mesmo repo | ✅ Granular (coeso: mesma transação) |
 | T10: Schema estrutural da action | 1 arquivo | ✅ Granular |
 | T11: Validação de conjunto | 2 arquivos (domínio + schema), 1 conceito | ✅ Granular (coeso: mesma regra) |
+| T16: `openMonth` resolve valor fixo/ajuste | 1 arquivo, 1 função | ✅ Granular |
 | T12: Campo R$ editável / % somente leitura | 1 arquivo, 1 comportamento | ✅ Granular |
 | T13: Toggle categoria de ajuste | 1 arquivo, 1 comportamento | ✅ Granular |
 | T14: `save()` + barra de status | 2 arquivos, 1 fluxo (salvar) | ✅ Granular (coeso: mesmo fluxo) |
@@ -710,7 +748,8 @@ This feature has 15 tasks across 3 phases (5 + 6 + 4) — packs into 2-3 batches
 | T9 | T7, T8 | T7 → T9, T8 → T9 | ✅ Match |
 | T10 | T9 | T9 → T10 | ✅ Match |
 | T11 | T2, T3 | (cross-phase, não desenhado na Phase 2) | ✅ Match (dependência para trás, fora da fase, permitida) |
-| T12 | T2, T11 | (cross-phase, não desenhado na Phase 3) | ✅ Match (dependência para trás, fora da fase, permitida) |
+| T16 | T1, T6, T9 | T1 → T16, T6 → T16, T9 → T16 | ✅ Match |
+| T12 | T2, T11, T16 | T2 → T12, T11 → T12, T16 → T12 | ✅ Match |
 | T13 | T12 | T12 → T13 | ✅ Match |
 | T14 | T7, T10, T13 | T13 → T14 (T7/T10 cross-phase, não redesenhados) | ✅ Match |
 | T15 | T2, T12 | T12 → T15 (T2 cross-phase, não redesenhado) | ✅ Match |
@@ -734,6 +773,7 @@ This feature has 15 tasks across 3 phases (5 + 6 + 4) — packs into 2-3 batches
 | T9: `categories.ts` (repo) | Repositório | integration | integration | ✅ OK |
 | T10: `category-sealed.ts` + action | Server Action / schema estrutural | integration | integration | ✅ OK |
 | T11: `budget.ts`/`category.ts` (validação) | Validação | unit | unit | ✅ OK |
+| T16: `open.ts` | Cifragem/vault | unit | unit | ✅ OK |
 | T12: `category-editor.tsx` | UI | none | none | ✅ OK |
 | T13: `category-editor.tsx` | UI | none | none | ✅ OK |
 | T14: `category-editor.tsx`/`sum-status-bar.tsx` | UI | none | none | ✅ OK |
@@ -755,10 +795,10 @@ This feature has 15 tasks across 3 phases (5 + 6 + 4) — packs into 2-3 batches
 | FIXALOC-06 | T11, T13 |
 | FIXALOC-07 | T11, T13 |
 | FIXALOC-08 | T6, T7, T8, T9, T10, T14 |
-| FIXALOC-09 | T1, T2, T9 |
-| FIXALOC-10 | T1, T2, T9 |
+| FIXALOC-09 | T1, T2, T9, T16 |
+| FIXALOC-10 | T1, T2, T9, T16 |
 | FIXALOC-11 | T2, T13 |
 | FIXALOC-12 | T3, T4, T5, T11, T14 |
 | FIXALOC-13 | T15 |
 
-**Coverage**: 13 total, 13 mapped to tasks, 0 unmapped.
+**Coverage**: 13 total, 13 mapped to tasks, 0 unmapped (16 tasks now implement them, after T16 was added during Execute).
