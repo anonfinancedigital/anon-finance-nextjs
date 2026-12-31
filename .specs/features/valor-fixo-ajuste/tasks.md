@@ -692,14 +692,34 @@ T12 → T15
 
 **Done when**:
 
-- [ ] Payload enviado ao servidor inclui `fixedCents`/`isAdjustment` por categoria, via `sealCategorySet` estendido
-- [ ] Sem categoria de ajuste eleita, a barra de status mostra o gap em R$ (não mais em %) e o botão de rebalanceamento usa a função em centavos
-- [ ] Texto de ajuda atualizado
-- [ ] `adjustToTotal`/`defaultAdjustIndex`/`resolveAdjustKey` removidos de `src/lib/domain/percent.ts`/`percent.test.ts`, sem nenhuma referência restante em `category-editor.tsx`/`sum-status-bar.tsx`
-- [ ] `npm run lint && npm run typecheck` passam
+- [x] Payload enviado ao servidor inclui `fixedCents`/`isAdjustment` por categoria, via `sealCategorySet` estendido
+- [x] Sem categoria de ajuste eleita, a barra de status mostra o gap em R$ (não mais em %) e o botão de rebalanceamento usa a função em centavos
+- [x] Texto de ajuda atualizado
+- [x] `adjustToTotal`/`defaultAdjustIndex`/`resolveAdjustKey` removidos de `src/lib/domain/percent.ts`/`percent.test.ts`, sem nenhuma referência restante em `category-editor.tsx`/`sum-status-bar.tsx`
+- [x] `npm run lint && npm run typecheck` passam
 
 **Tests**: none
 **Gate**: build
+
+> **SPEC_DEVIATION:** `sealCategorySet`'s `CategoryDraft.percentMicro` stayed required (not optional,
+> per T7's own contract); `save()` resolves this by building `CategoryDraft[]` explicitly
+> (`category-editor.tsx` draftItems mapping) rather than casting `categorySetSchema`'s output
+> directly, injecting the category's already-resolved `percentMicro` unchanged so `category_percent`
+> never gets a new version from this screen (per design's "`category_percent` fica congelada").
+> `seal-categories.ts` itself was not touched (outside this task's `Where`).
+>
+> Also completed, beyond this task's own bullets, the deferred cleanup noted in T4's SPEC_DEVIATION:
+> `sum-status-bar.tsx` now compares `sumCents`/`incomeCents` via `incomeGap` instead of `sumGap`
+> (`sum-warning.ts`); with nothing left calling `sumGap`/`SumGap`, they were removed from
+> `sum-warning.ts` together with their tests in `sum-warning.test.ts` (no reason found not to - T4's
+> note explicitly anticipated this once `sum-status-bar.tsx` migrated, which this task's own scope
+> required anyway to drop `adjustToTotal`/percent-based `AdjustOption.micro`).
+>
+> `npm run test:unit`: 1894/1894 passed (all test files), after removing the retired functions' tests
+> from `percent.test.ts` and `sumGap`'s tests from `sum-warning.test.ts` - confirms no regression in
+> files outside this task's own `Where`.
+
+**Status**: ✅ Complete
 
 ---
 

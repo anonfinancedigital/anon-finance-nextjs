@@ -30,10 +30,10 @@ import { categoryDisplayName } from "@/lib/domain/category-label";
 import { CATEGORY_COLORS, colorVar, nextFreeColor } from "@/lib/domain/color";
 import { formatBRL, parseBRL } from "@/lib/domain/money";
 import { currentMonth } from "@/lib/domain/month";
-import { formatPercentFixed, MICRO_PER_PERCENT, microFromCents, mulDivRound, TOTAL_MICRO } from "@/lib/domain/percent";
+import { formatPercentFixed, MICRO_PER_PERCENT, microFromCents } from "@/lib/domain/percent";
 import { monthStartOf } from "@/lib/domain/percent-history";
 import { categorySetSchema } from "@/lib/validation/category";
-import { sealCategorySet } from "@/lib/vault/seal-categories";
+import { type CategoryDraft, sealCategorySet } from "@/lib/vault/seal-categories";
 
 type Row = {
   key: string;
@@ -262,15 +262,6 @@ export function CategoryEditor({
       : [{ key: r.key, label: r.name.trim() || `Categoria ${i + 1}`, cents: targets[i].targetCents }],
   );
   const adjustTarget = view.showAdjust ? resolveAdjustTarget(adjustChoice, adjustOptions) : null;
-  // TODO(T14): `SumStatusBar` still takes percent (`sumMicro`/`options[].micro`); bridge the new
-  // cents-based state into it here until that component is migrated to cents in T14.
-  const toMicro = (cents: number | null): number | null => {
-    if (cents === null || incomeCents === null || incomeCents <= 0) return null;
-    const result = microFromCents(cents, incomeCents);
-    return result.ok ? result.value : null;
-  };
-  const sumMicroForBar = incomeCents !== null && incomeCents > 0 ? mulDivRound(sumCents, TOTAL_MICRO, incomeCents) : 0;
-  const adjustOptionsForBar = adjustOptions.map((o) => ({ key: o.key, label: o.label, micro: toMicro(o.cents) }));
   const removingRow = removing === null ? null : rows[removing];
   const complete = !view.empty && (hasAdjustment || sumCents === incomeForTargets);
   const fieldErrors = result && !result.ok ? (result.fieldErrors ?? {}) : {};
@@ -361,18 +352,41 @@ export function CategoryEditor({
       setResult(invalidInput(parsedSet.error));
       return;
     }
+    // `percent_micro` is injected unchanged (never edited anymore) so `sealCategorySet` never finds
+    // a difference against the version in force and `category_percent` stays frozen, as designed.
+    const draftItems: CategoryDraft[] = parsedSet.data.map((item) => ({
+      ...(item.id !== undefined && { id: item.id }),
+      name: item.name,
+      percentMicro: categories.find((c) => c.id === item.id)?.percentMicro ?? 0,
+      color: item.color,
+      isInvestment: item.isInvestment,
+      ...(typeof item.fixedCents === "number" && { fixedCents: item.fixedCents }),
+      isAdjustment: item.isAdjustment,
+      subcategories: item.subcategories,
+    }));
     startTransition(async () => {
       const now = new Date();
-      // The percent shown is the one in force this month: an unchanged percent sends no `percentChange`.
+      // The percent/fixed amount/adjustment flag shown are the ones in force this month: unchanged
+      // ones send no `...Change` (see `sealCategorySet`'s doc comment).
       const fromMonth = monthStartOf(currentMonth(now));
       const inForce = new Map(
         categories
           .filter((c) => c.hasPercent !== false)
           .map((c) => [c.id, [{ fromMonth, percentMicro: c.percentMicro }]]),
       );
+      const currentFixed = new Map(
+        categories
+          .filter((c) => c.fixedCentsResolved !== null && c.fixedCentsResolved !== undefined)
+          .map((c) => [c.id, [{ fromMonth, fixedCents: c.fixedCentsResolved as number }]]),
+      );
+      const currentAdjustment = new Map(
+        categories.map((c) => [c.id, [{ fromMonth, isAdjustment: c.isAdjustment ?? false }]]),
+      );
       let res: ActionResult;
       try {
-        res = await saveCategoriesSealed(await sealCategorySet(dek, userId, parsedSet.data, inForce, now));
+        res = await saveCategoriesSealed(
+          await sealCategorySet(dek, userId, draftItems, inForce, now, currentFixed, currentAdjustment),
+        );
       } catch {
         res = { ok: false, error: SAVE_FAILED };
       }
@@ -587,7 +601,8 @@ export function CategoryEditor({
       )}
       {!view.empty && (
         <p className="text-xs text-muted-foreground">
-          Alterar o percentual ou o valor atualiza o outro, com base na receita de referência.
+          O valor em R$ é o dado salvo; o percentual é só informativo, calculado a partir dele e da
+          receita de referência.
         </p>
       )}
 
@@ -605,12 +620,12 @@ export function CategoryEditor({
 
       {view.showBar && (
         <SumStatusBar
-          sumMicro={sumMicroForBar}
-          incomeCents={incomeCents}
+          sumCents={sumCents}
+          incomeCents={incomeForTargets}
           hasRows={!view.empty}
           dirty={dirty}
           showAdjust={view.showAdjust}
-          options={adjustOptionsForBar}
+          options={adjustOptions}
           target={adjustTarget}
           onTargetChange={setAdjustChoice}
           onApply={adjust}
