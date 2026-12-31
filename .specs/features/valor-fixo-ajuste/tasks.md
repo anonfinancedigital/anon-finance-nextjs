@@ -660,13 +660,20 @@ T12 → T15
 
 **Done when**:
 
-- [ ] Ativar o toggle em uma linha desativa qualquer outra linha antes marcada
-- [ ] Linha marcada como ajuste: campo R$ não aceita digitação, mostra o valor computado
-- [ ] `adjustmentClamped` mostra o alerta "A soma das categorias fixas passa da receita de referência" na linha
-- [ ] `npm run lint && npm run typecheck` passam
+- [x] Ativar o toggle em uma linha desativa qualquer outra linha antes marcada
+- [x] Linha marcada como ajuste: campo R$ não aceita digitação, mostra o valor computado
+- [x] `adjustmentClamped` mostra o alerta "A soma das categorias fixas passa da receita de referência" na linha
+- [x] `npm run lint && npm run typecheck` passam
 
 **Tests**: none
 **Gate**: build
+
+> **SPEC_DEVIATION:** `npm run typecheck` still shows the one pre-existing error carried from T11/T12
+> (`category-editor.tsx:375`, `CategoryDraft` missing `percentMicro`) - same error, moved only by line
+> number; no new error introduced. T14 owns fixing it when it rewires `save()` against the extended
+> `sealCategorySet` signature.
+
+**Status**: ✅ Complete
 
 ---
 

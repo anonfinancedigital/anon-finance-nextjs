@@ -77,6 +77,7 @@ function resolveAdjustTarget(choice: string | null, options: { key: string; cent
 const COL_PERCENT = "sm:w-28";
 const COL_AMOUNT = "sm:w-36";
 const COL_INVESTMENT = "sm:w-24";
+const COL_ADJUSTMENT = "sm:w-32";
 /** Same width as the subcategory toggle in `CategoryCard` (w-32). */
 const COL_COUNT = "w-32";
 /** Visible only below sm, where the column header row is hidden. */
@@ -299,6 +300,13 @@ export function CategoryEditor({
     update(index, patch);
   }
 
+  /** Exclusive toggle: electing a row as the adjustment category automatically unmarks any other. */
+  function setAdjustment(index: number, checked: boolean) {
+    setRows((current) => current.map((r, i) => ({ ...r, isAdjustment: checked ? i === index : i === index ? false : r.isAdjustment })));
+    setResult(null);
+    setAdjustError(null);
+  }
+
   function remove(index: number) {
     setRows((current) => current.filter((_, i) => i !== index));
     setResult(null);
@@ -397,6 +405,7 @@ export function CategoryEditor({
             <span className={COL_PERCENT}>ALOCAÇÃO (%)</span>
             <span className={COL_AMOUNT}>VALOR PREVISTO (R$)</span>
             <span className={`${COL_INVESTMENT} text-center`}>INVESTIMENTO</span>
+            <span className={`${COL_ADJUSTMENT} text-center`}>CATEGORIA DE AJUSTE</span>
             <span className={COL_COUNT}>SUBCATEGORIAS</span>
             <span className={`${COL_ACTION} shrink-0`} />
           </div>
@@ -502,13 +511,23 @@ export function CategoryEditor({
                                 adjustTarget === row.key ? "ring-2 ring-primary/50" : ""
                               }`}
                               inputMode="decimal"
+                              readOnly={row.isAdjustment}
+                              tabIndex={row.isAdjustment ? -1 : undefined}
+                              aria-readonly={row.isAdjustment || undefined}
+                              title={row.isAdjustment ? "Calculado automaticamente (receita − soma das demais)" : undefined}
                               value={amountValue}
                               aria-invalid={!!amountError}
-                              onChange={(e) => changeAmount(i, e.target.value)}
+                              onChange={(e) => !row.isAdjustment && changeAmount(i, e.target.value)}
                               onBlur={() => update(i, { amountText: undefined })}
                             />
                           </InputAffix>
                           {amountError && <p className="mt-1 text-sm text-destructive">{amountError}</p>}
+                          {row.isAdjustment && targets[i].adjustmentClamped && (
+                            <p role="alert" className="mt-1 flex items-center gap-1 text-sm text-destructive">
+                              <AlertCircleIcon aria-hidden className="size-3.5 shrink-0" />
+                              A soma das categorias fixas passa da receita de referência
+                            </p>
+                          )}
                         </div>
                       </div>
                       {/* Line 3 below sm: this checkbox on the left, the subcategory toggle on the right. */}
@@ -522,6 +541,17 @@ export function CategoryEditor({
                           onCheckedChange={(checked) => update(i, { isInvestment: checked })}
                         />
                         <span className="sm:hidden">Investimento</span>
+                      </label>
+                      <label
+                        className={`${COL_ADJUSTMENT} flex h-8 items-center gap-2 text-sm sm:h-10 sm:justify-center`}
+                        title="Esta categoria absorve a diferença quando a receita de referência mudar"
+                      >
+                        <Switch
+                          aria-label={`Categoria de ajuste da categoria ${i + 1}`}
+                          checked={row.isAdjustment}
+                          onCheckedChange={(checked) => setAdjustment(i, checked)}
+                        />
+                        <span className="sm:hidden">Categoria de ajuste</span>
                       </label>
                     </>
                   }
@@ -549,6 +579,7 @@ export function CategoryEditor({
             </span>
             {/* Empty cells for the remaining columns, so the sums sit under their own columns. */}
             <span className={`hidden sm:block ${COL_INVESTMENT}`} />
+            <span className={`hidden sm:block ${COL_ADJUSTMENT}`} />
             <span className={`hidden ${COL_COUNT} sm:block`} />
             <span className={`hidden ${COL_ACTION} shrink-0 sm:block`} />
           </div>

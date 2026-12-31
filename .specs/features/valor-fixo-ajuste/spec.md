@@ -112,13 +112,13 @@ Hoje a alocação de categorias guarda um percentual (`percentMicro`) por catego
 | FIXALOC-02 | P1: Valor fixo como dado principal | Tasks | Implementing (T2/T12 done) |
 | FIXALOC-03 | P1: Valor fixo como dado principal | Tasks | Implementing (T12 done) |
 | FIXALOC-04 | P1: Valor fixo como dado principal | Tasks | Implementing (T12 done) |
-| FIXALOC-05 | P1: Eleger categoria de ajuste | Tasks | Implementing (T11 done; T13 pendente) |
-| FIXALOC-06 | P1: Eleger categoria de ajuste | Tasks | Implementing (T11 done; T13 pendente) |
-| FIXALOC-07 | P1: Eleger categoria de ajuste | Tasks | Implementing (T11 done; T13 pendente) |
+| FIXALOC-05 | P1: Eleger categoria de ajuste | Tasks | Implementing (T11/T13 done) |
+| FIXALOC-06 | P1: Eleger categoria de ajuste | Tasks | Implementing (T11/T13 done) |
+| FIXALOC-07 | P1: Eleger categoria de ajuste | Tasks | Implementing (T11/T13 done) |
 | FIXALOC-08 | P1: Eleger categoria de ajuste | Tasks | Implementing (T6/T7/T8/T9/T10 done; T14 pendente) |
 | FIXALOC-09 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T1/T2/T9/T16 done) |
 | FIXALOC-10 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T1/T2/T9/T16 done) |
-| FIXALOC-11 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T2 done; T13 pendente) |
+| FIXALOC-11 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T2/T13 done) |
 | FIXALOC-12 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T3/T4/T5/T11 done; T14 pendente) |
 | FIXALOC-13 | P1: Categoria de ajuste absorve variação | Tasks | In Tasks (T15 pendente) |
 
