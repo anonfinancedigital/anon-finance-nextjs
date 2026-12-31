@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { insertTestUser, setupTestDb } from "@/test/db";
 import type { CategorySetDto } from "@/lib/vault/types";
 import { db } from "../client";
-import { category, categoryPercent, subcategory, transaction } from "../schema";
+import { category, categoryFixed, categoryPercent, subcategory, transaction } from "../schema";
 import { categoriesRepo } from "./categories";
 
 setupTestDb();
@@ -63,6 +63,8 @@ describe("categoriesRepo.listForMonthSealed", () => {
           { fromMonth: "0001-01-01", percentCt: "v1:p50" },
           { fromMonth: "2026-10-01", percentCt: "v1:p40" },
         ],
+        fixedVersions: [],
+        adjustmentVersions: [],
         subcategories: [],
       },
     ];
@@ -151,7 +153,17 @@ describe("categoriesRepo.listForMonthSealed", () => {
 
     const [cat] = await categoriesRepo.listForMonthSealed(userId, OCT, NOW);
     expect(Object.keys(cat).sort()).toEqual(
-      ["color", "deleted", "id", "isInvestment", "nameCt", "subcategories", "versions"],
+      [
+        "adjustmentVersions",
+        "color",
+        "deleted",
+        "fixedVersions",
+        "id",
+        "isInvestment",
+        "nameCt",
+        "subcategories",
+        "versions",
+      ],
     );
     expect(Object.keys(cat.versions[0]).sort()).toEqual(["fromMonth", "percentCt"]);
     expect(Object.keys(cat.subcategories[0]).sort()).toEqual(["id", "nameCt"]);
@@ -552,6 +564,61 @@ describe("categoriesRepo.replaceSetSealed", () => {
     ).rejects.toThrow();
 
     expect((await list(userId)).map((c) => c.nameCt)).toEqual(["v1:A"]);
+  });
+
+  describe("fixedChange/adjustmentChange (FIXALOC-08, FIXALOC-09, FIXALOC-10)", () => {
+    it("saves a new fixed amount and reads it back as a fixedVersion at the month of now", async () => {
+      const userId = await insertTestUser();
+      const a = created("v1:A", "v1:p", { fixedChange: { fromMonth: "2026-10-01", fixedCt: "v1:f1" } });
+
+      expect(await save(userId, [a])).toEqual({ ok: true });
+
+      expect((await list(userId))[0].fixedVersions).toEqual([{ fromMonth: "2026-10-01", fixedCt: "v1:f1" }]);
+    });
+
+    it("upserts the fixed amount in place when saved twice in the same month", async () => {
+      const userId = await insertTestUser();
+      const a = created("v1:A", "v1:p", { fixedChange: { fromMonth: "2026-10-01", fixedCt: "v1:um" } });
+      await save(userId, [a]);
+
+      await save(userId, [{ ...kept(a.clientId, "v1:A"), fixedChange: { fromMonth: "2026-10-01", fixedCt: "v1:dois" } }]);
+
+      const rows = await db.select().from(categoryFixed);
+      expect(rows.map((r) => [r.fromMonth, r.fixedCt, r.fixedCents])).toEqual([["2026-10-01", "v1:dois", null]]);
+    });
+
+    it("switching the adjustment category marks the new one and unmarks the previous one", async () => {
+      const userId = await insertTestUser();
+      const [a, b] = await seed(userId, ["v1:A", "v1:B"]);
+
+      await save(userId, [{ ...a, adjustmentChange: { fromMonth: "2026-10-01", isAdjustment: true } }, b]);
+      expect((await list(userId)).map((c) => [c.nameCt, c.adjustmentVersions])).toEqual([
+        ["v1:A", [{ fromMonth: "2026-10-01", isAdjustment: true }]],
+        ["v1:B", []],
+      ]);
+
+      await save(userId, [
+        { ...a, adjustmentChange: { fromMonth: "2026-10-01", isAdjustment: false } },
+        { ...b, adjustmentChange: { fromMonth: "2026-10-01", isAdjustment: true } },
+      ]);
+
+      expect((await list(userId)).map((c) => [c.nameCt, c.adjustmentVersions])).toEqual([
+        ["v1:A", [{ fromMonth: "2026-10-01", isAdjustment: false }]],
+        ["v1:B", [{ fromMonth: "2026-10-01", isAdjustment: true }]],
+      ]);
+    });
+
+    it("soft-deleting the adjustment category leaves no remaining category marked as adjustment", async () => {
+      const userId = await insertTestUser();
+      const [a, b, c] = await seed(userId);
+      await save(userId, [a, b, { ...c, adjustmentChange: { fromMonth: "2026-10-01", isAdjustment: true } }]);
+
+      expect(await save(userId, [a, b])).toEqual({ ok: true });
+
+      const remaining = await list(userId);
+      expect(remaining.map((x) => x.nameCt)).toEqual(["v1:A", "v1:B"]);
+      expect(remaining.every((x) => x.adjustmentVersions.length === 0)).toBe(true);
+    });
   });
 });
 

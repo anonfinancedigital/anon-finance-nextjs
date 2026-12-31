@@ -368,13 +368,45 @@ T12 → T15
 
 **Done when**:
 
-- [ ] `listForMonthSealed` devolve `fixedVersions`/`adjustmentVersions` de cada categoria, na mesma transação/consulta em lote de hoje
-- [ ] `replaceSetSealed` grava as duas tabelas atomicamente junto com `category`/`category_percent`/`subcategory`
-- [ ] `categories.sealed.int.test.ts` cobre: salvar valor fixo novo, trocar categoria de ajuste, excluir (soft delete) a categoria de ajuste e confirmar que nenhuma outra herda a marca automaticamente
-- [ ] `npm run test:unit && npm run test:int` passam
+- [x] `listForMonthSealed` devolve `fixedVersions`/`adjustmentVersions` de cada categoria, na mesma transação/consulta em lote de hoje
+- [x] `replaceSetSealed` grava as duas tabelas atomicamente junto com `category`/`category_percent`/`subcategory`
+- [x] `categories.sealed.int.test.ts` cobre: salvar valor fixo novo, trocar categoria de ajuste, excluir (soft delete) a categoria de ajuste e confirmar que nenhuma outra herda a marca automaticamente
+- [x] `npm run test:unit && npm run test:int` passam
 
 **Tests**: integration
 **Gate**: full
+
+**Status**: ✅ Complete
+
+**Test Adequacy Review:**
+
+*Check A - Sufficient (coverage mapping):*
+
+| Done-when criterion / spec AC | `file:line` + assertion | Spec-defined outcome | Covered? |
+| --- | --- | --- | --- |
+| `listForMonthSealed` devolve `fixedVersions`/`adjustmentVersions` | `categories.sealed.int.test.ts:69` (updated `expected` fixture includes `fixedVersions: []`/`adjustmentVersions: []`) - `expect(...).toEqual(expected)` | Campos presentes como array vazio sem versão | ✅ Yes |
+| Salvar valor fixo novo e lê-lo de volta | `categories.sealed.int.test.ts:570-577` - `expect((await list(userId))[0].fixedVersions).toEqual([{ fromMonth: "2026-10-01", fixedCt: "v1:f1" }])` | Versão gravada no mês corrente, lida de volta | ✅ Yes |
+| Upsert do valor fixo no mesmo mês (uma linha, último valor) | `categories.sealed.int.test.ts:579-587` - `expect(rows...).toEqual([["2026-10-01", "v1:dois", null]])` | Uma linha por categoria/mês, valor mais recente, `fixedCents` NULL (cifrado) | ✅ Yes |
+| Trocar categoria de ajuste | `categories.sealed.int.test.ts:589-606` - `expect((await list(userId)).map(...)).toEqual([["v1:A", [{ isAdjustment: false }]], ["v1:B", [{ isAdjustment: true }]]])` (full assertion includes `fromMonth`) | A antiga marca `false`, a nova `true`, ambas versionadas no mês corrente | ✅ Yes |
+| Excluir (soft delete) a categoria de ajuste: nenhuma outra herda a marca | `categories.sealed.int.test.ts:608-617` - `expect(remaining.every((x) => x.adjustmentVersions.length === 0)).toBe(true)` | Categorias restantes sem nenhuma versão de ajuste | ✅ Yes |
+| `replaceSetSealed` grava as duas tabelas atomicamente | Coberto pelos 4 testes acima (gravação e leitura bem-sucedidas na mesma transação do `save()` existente) + testes pré-existentes de rollback (`categories.sealed.int.test.ts:528-544`, não alterados, continuam cobrindo o rollback geral da transação) | Escrita atômica | ✅ Yes |
+
+*Check C - Necessary (reverse mapping):*
+
+| `file:line` + assertion | Maps to | Keep? |
+| --- | --- | --- |
+| `categories.sealed.int.test.ts:570-577` | T9 Done-when: "salvar valor fixo novo" | ✅ Keep |
+| `categories.sealed.int.test.ts:579-587` | T9 Done-when (upsert implícito no padrão já testado para `percentChange`, estendido ao novo campo) | ✅ Keep |
+| `categories.sealed.int.test.ts:589-606` | T9 Done-when: "trocar categoria de ajuste" | ✅ Keep |
+| `categories.sealed.int.test.ts:608-617` | T9 Done-when: "excluir a categoria de ajuste... nenhuma outra herda" + spec Edge Case ("categoria de ajuste excluída") | ✅ Keep |
+| Updated fixtures at `categories.sealed.int.test.ts:62-68,153-163` | Pre-existing tests, updated only to match the new (non-optional-at-the-repo-level) output shape; not new coverage | ✅ Keep (necessary update, not scope creep) |
+
+- [x] Check A: every criterion covered with `file:line` evidence
+- [x] Check B: no shallow assertions - every test asserts the actual stored/read value (version arrays, raw row values), not call counts
+- [x] Check C: every new test maps to a Done-when criterion or spec edge case; no speculative tests
+- [x] Check D: guideline conformance - followed `categories.sealed.int.test.ts`'s existing pattern (`seed`/`created`/`kept`/`save`/`list` helpers, pt-BR test names, nested `describe` for the new concern)
+
+**Verdict**: All criteria covered, spec outcomes matched, no shallow assertions, all tests necessary.
 
 ---
 
