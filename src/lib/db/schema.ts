@@ -84,6 +84,49 @@ export const categoryPercent = pgTable(
   ],
 );
 
+/**
+ * One row per fixed-amount change; in force for month M = the row with the greatest from_month <= M.
+ * Frozen `category_percent`'s replacement for a non-adjustment category (AD-007/AD-018 pattern).
+ */
+export const categoryFixed = pgTable(
+  "category_fixed",
+  {
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => category.id, { onDelete: "cascade" }),
+    /** First day of the month (AAAA-MM-01); 0001-01-01 = since ever. */
+    fromMonth: date("from_month", { mode: "string" }).notNull(),
+    /** Plain fixed amount of a legacy account; NULL once sealed (`fixed_ct`). Exactly one of the two is set. */
+    fixedCents: bigint("fixed_cents", { mode: "number" }),
+    fixedCt: text("fixed_ct"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.categoryId, t.fromMonth] }),
+    check("category_fixed_plain_xor_ct", sql`(${t.fixedCents} IS NULL) <> (${t.fixedCt} IS NULL)`),
+    check("category_fixed_month_start", sql`EXTRACT(DAY FROM ${t.fromMonth}) = 1`),
+  ],
+);
+
+/**
+ * One row per change of which category absorbs income variation; in force for month M = the row
+ * with the greatest from_month <= M. Plain, like `category.is_investment` (not a financial value).
+ */
+export const categoryAdjustment = pgTable(
+  "category_adjustment",
+  {
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => category.id, { onDelete: "cascade" }),
+    /** First day of the month (AAAA-MM-01); 0001-01-01 = since ever. */
+    fromMonth: date("from_month", { mode: "string" }).notNull(),
+    isAdjustment: boolean("is_adjustment").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.categoryId, t.fromMonth] }),
+    check("category_adjustment_month_start", sql`EXTRACT(DAY FROM ${t.fromMonth}) = 1`),
+  ],
+);
+
 export const subcategory = pgTable(
   "subcategory",
   {

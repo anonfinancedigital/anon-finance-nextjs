@@ -342,12 +342,14 @@ T12 → T15
 
 **Done when**:
 
-- [ ] Tabelas definidas com os mesmos checks/PK de `category_percent`, adaptados
-- [ ] Migração gerada e revisada (SQL confere com o design)
-- [ ] `npm run typecheck` passa
+- [x] Tabelas definidas com os mesmos checks/PK de `category_percent`, adaptados
+- [x] Migração gerada e revisada (SQL confere com o design)
+- [x] `npm run typecheck` passa
 
 **Tests**: none
 **Gate**: build
+
+**Status**: ✅ Complete
 
 ---
 
