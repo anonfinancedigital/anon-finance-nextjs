@@ -425,12 +425,39 @@ T12 → T15
 
 **Done when**:
 
-- [ ] `fixedChange`/`adjustmentChange` opcionais, validados por forma (ciphertext bem formado; `isAdjustment` booleano)
-- [ ] `categories-sealed.int.test.ts` estendido: action aceita um payload com os novos campos e rejeita um malformado
-- [ ] `npm run test:int` passa
+- [x] `fixedChange`/`adjustmentChange` opcionais, validados por forma (ciphertext bem formado; `isAdjustment` booleano)
+- [x] `categories-sealed.int.test.ts` estendido: action aceita um payload com os novos campos e rejeita um malformado
+- [x] `npm run test:int` passa
 
 **Tests**: integration
 **Gate**: full
+
+**Status**: ✅ Complete
+
+**Test Adequacy Review:**
+
+*Check A - Sufficient (coverage mapping):*
+
+| Done-when criterion / spec AC | `file:line` + assertion | Spec-defined outcome | Covered? |
+| --- | --- | --- | --- |
+| `fixedChange` rejeita ciphertext malformado (GENERIC, sem persistir) | `categories-sealed.int.test.ts:146-160` (novo caso `["fixed amount", { fixedChange: { ..., fixedCt: "15000" } }]`) - `expect(...).toEqual({ ok: false, error: GENERIC })` | `SAVE_FAILED`, nada persistido | ✅ Yes |
+| `adjustmentChange` rejeita `isAdjustment` não-booleano, por campo | `categories-sealed.int.test.ts:162-171` - `expect(...).toMatchObject({ ok: false, fieldErrors: { "2.adjustmentChange.isAdjustment": "Informe se é a categoria de ajuste" } })` | Erro de campo específico (não `SAVE_FAILED` genérico, pois não é um problema de ciphertext) | ✅ Yes |
+| Action aceita payload com `fixedChange`/`adjustmentChange` e persiste | `categories-sealed.int.test.ts:173-187` - `expect(fixedRows.map(...)).toEqual([["v1:f1", null]])` e `expect(adjustmentRows.map((r) => r.isAdjustment)).toEqual([true])` | Linhas gravadas em `category_fixed`/`category_adjustment` com o valor cifrado/booleano enviado | ✅ Yes |
+
+*Check C - Necessary (reverse mapping):*
+
+| `file:line` + assertion | Maps to | Keep? |
+| --- | --- | --- |
+| `categories-sealed.int.test.ts:146-160` (fixed amount case) | T10 Done-when: "rejeita por forma" | ✅ Keep |
+| `categories-sealed.int.test.ts:162-171` | T10 Done-when: "rejeita por forma" (`isAdjustment` booleano) | ✅ Keep |
+| `categories-sealed.int.test.ts:173-187` | T10 Done-when: "aceita um payload com os novos campos" | ✅ Keep |
+
+- [x] Check A: every criterion covered with `file:line` evidence
+- [x] Check B: no shallow assertions - the acceptance test asserts the actual persisted row values, not just `{ ok: true }`
+- [x] Check C: every new test maps to a Done-when criterion; no speculative tests
+- [x] Check D: guideline conformance - followed the file's existing `it.each` pattern for malformed-field cases and its direct-assertion style for the new acceptance test
+
+**Verdict**: All criteria covered, spec outcomes matched, no shallow assertions, all tests necessary.
 
 ---
 

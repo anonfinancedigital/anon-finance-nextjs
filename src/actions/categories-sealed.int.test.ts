@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db/client";
 import { categoriesRepo } from "@/lib/db/repos/categories";
 import { transactionsRepo } from "@/lib/db/repos/transactions";
-import { category, categoryPercent, subcategory } from "@/lib/db/schema";
+import { category, categoryAdjustment, categoryFixed, categoryPercent, subcategory } from "@/lib/db/schema";
 import { currentMonth } from "@/lib/domain/month";
 import type { CategorySetDto } from "@/lib/vault/types";
 import { createSignedInUser } from "@/test/auth";
@@ -149,6 +149,7 @@ describe("saveCategoriesSealed", () => {
     ["name longer than 2048", { nameCt: `v1:${"a".repeat(2046)}` }],
     ["percent", { percentChange: { fromMonth: FROM_MONTH, percentCt: "30" } }],
     ["subcategory name", { subcategories: [{ id: randomUUID(), nameCt: "Restaurante" }] }],
+    ["fixed amount", { fixedChange: { fromMonth: FROM_MONTH, fixedCt: "15000" } }],
   ])("answers SAVE_FAILED and persists nothing for a malformed %s", async (_, overrides) => {
     const dto = five();
     dto.items[2] = item(3, overrides as Partial<Item>);
@@ -157,6 +158,34 @@ describe("saveCategoriesSealed", () => {
     expect(await rawCategories()).toEqual([]);
     expect(await db.$count(categoryPercent)).toBe(0);
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("rejects a non-boolean adjustment flag with a field error and persists nothing", async () => {
+    const dto = five();
+    dto.items[2] = item(3, { adjustmentChange: { fromMonth: FROM_MONTH, isAdjustment: "sim" as unknown as boolean } });
+
+    expect(await saveCategoriesSealed(dto)).toMatchObject({
+      ok: false,
+      fieldErrors: { "2.adjustmentChange.isAdjustment": "Informe se é a categoria de ajuste" },
+    });
+    expect(await rawCategories()).toEqual([]);
+  });
+
+  it("accepts fixedChange/adjustmentChange and persists them in category_fixed/category_adjustment", async () => {
+    const dto: CategorySetDto = {
+      items: [
+        item(1, { fixedChange: { fromMonth: FROM_MONTH, fixedCt: "v1:f1" } }),
+        item(2, { adjustmentChange: { fromMonth: FROM_MONTH, isAdjustment: true } }),
+      ],
+    };
+
+    expect(await saveCategoriesSealed(dto)).toEqual({ ok: true });
+
+    const fixedRows = await db.select().from(categoryFixed);
+    expect(fixedRows.map((r) => [r.fixedCt, r.fixedCents])).toEqual([["v1:f1", null]]);
+    const adjustmentRows = await db.select().from(categoryAdjustment);
+    expect(adjustmentRows.map((r) => r.isAdjustment)).toEqual([true]);
+    expect(revalidatePath).toHaveBeenCalledWith("/");
   });
 
   it("rejects a payload that is not an item list", async () => {

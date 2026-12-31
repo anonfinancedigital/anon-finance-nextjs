@@ -31,6 +31,15 @@ const item = z.object({
   percentChange: z
     .object({ fromMonth: z.string({ error: "Mês inválido" }), percentCt: ciphertextSchema })
     .optional(),
+  fixedChange: z
+    .object({ fromMonth: z.string({ error: "Mês inválido" }), fixedCt: ciphertextSchema })
+    .optional(),
+  adjustmentChange: z
+    .object({
+      fromMonth: z.string({ error: "Mês inválido" }),
+      isAdjustment: z.boolean({ error: "Informe se é a categoria de ajuste" }),
+    })
+    .optional(),
   subcategories: z
     .array(subcategory, { error: "Subcategorias inválidas" })
     .max(MAX_SUBCATEGORIES, `No máximo ${MAX_SUBCATEGORIES} subcategorias por categoria`),
