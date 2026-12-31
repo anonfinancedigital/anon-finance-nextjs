@@ -52,6 +52,8 @@ export interface CategorySetDto {
     isInvestment: boolean;
     nameCt: Ct;
     percentChange?: { fromMonth: string; percentCt: Ct };
+    fixedChange?: { fromMonth: string; fixedCt: Ct };
+    adjustmentChange?: { fromMonth: string; isAdjustment: boolean };
     subcategories: { id?: string; nameCt: Ct }[];
   }[];
 }
@@ -73,6 +75,13 @@ export interface MonthPayload {
     deleted: boolean;
     nameCt: Ct;
     versions: { fromMonth: string; percentCt: Ct }[];
+    // SPEC_DEVIATION: optional, not required like `versions`. T9 is what extends
+    // `categoriesRepo.listForMonthSealed` to populate these; until then every existing caller that
+    // builds a `MonthPayload["categories"]` entry (the repo itself, its tests) has no value to put
+    // here. Absent has the same meaning as an empty array to `resolveFixed`/`resolveAdjustment`
+    // (`fixed-history.ts`): no version applies.
+    fixedVersions?: { fromMonth: string; fixedCt: Ct }[];
+    adjustmentVersions?: { fromMonth: string; isAdjustment: boolean }[];
     subcategories: { id: string; nameCt: Ct }[];
   }[];
   occurrences: {

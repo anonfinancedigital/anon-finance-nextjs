@@ -233,12 +233,29 @@ T12 → T15
 
 **Done when**:
 
-- [ ] `fieldAad.fixed` adicionado em `src/lib/vault/seal.ts`, mesmo formato de AAD de `fieldAad.percent`
-- [ ] Tipos novos em `types.ts` compilam e não quebram nenhum uso existente de `CategorySetDto`/`MonthPayload`
-- [ ] `npm run typecheck` passa
+- [x] `fieldAad.fixed` adicionado em `src/lib/vault/seal.ts`, mesmo formato de AAD de `fieldAad.percent`
+- [x] Tipos novos em `types.ts` compilam e não quebram nenhum uso existente de `CategorySetDto`/`MonthPayload`
+- [x] `npm run typecheck` passa
 
 **Tests**: none
 **Gate**: build
+
+**Status**: ✅ Complete
+
+> **SPEC_DEVIATION:** `MonthPayload["categories"][].fixedVersions`/`adjustmentVersions` are optional
+> (`?:`), not required like `versions`. T9 is the task that extends `categoriesRepo.listForMonthSealed`
+> to actually populate them; making them required now would break every existing caller that builds
+> a `MonthPayload["categories"]` entry today (the repo itself, `open.test.ts`) before T9 runs. Absent
+> means the same as an empty array to `resolveFixed`/`resolveAdjustment`. T9 does not need to revisit
+> this — the repo can keep returning the arrays non-optionally, which still satisfies the optional type.
+>
+> **Flag for the orchestrator (not fixed here, out of my task list):** no task in T1-T15 updates
+> `src/lib/vault/open.ts` to resolve `fixedVersions`/`adjustmentVersions` into `Category.fixedCentsResolved`/
+> `isAdjustment` before `buildMonthlySummary` runs, the way it already resolves `versions` into
+> `percentMicro` (`open.ts:35-47`). `resolveCategoryTargets` (T2) expects those two fields already
+> resolved on each `Category`, but nothing in the current task list wires `open.ts` (or its caller in
+> `categories-client.tsx`) to do that resolution. Please confirm which Phase 3 task should pick this up
+> (likely alongside T12, which already touches the categories-client consumption of resolved targets).
 
 ---
 
