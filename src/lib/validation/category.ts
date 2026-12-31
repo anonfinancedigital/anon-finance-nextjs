@@ -1,16 +1,7 @@
 import { z } from "zod";
 import { validateCategorySet } from "@/lib/domain/budget";
 import { isCategoryColor } from "@/lib/domain/color";
-import { parsePercent } from "@/lib/domain/percent";
-
-const percent = z.string({ error: "Informe o percentual" }).transform((input, ctx) => {
-  const result = parsePercent(input);
-  if (!result.ok) {
-    ctx.addIssue({ code: "custom", message: result.error });
-    return z.NEVER;
-  }
-  return result.value;
-});
+import { parseBRL } from "@/lib/domain/money";
 
 // Optional input key so callers type-check without it; a missing color is rejected like any other.
 const color = z
@@ -33,22 +24,41 @@ const item = z
   .object({
     id: z.uuid({ error: "Identificador inválido" }).optional(),
     name: z.string({ error: "Informe o nome da categoria" }).trim(),
-    percent,
+    // String input of the "Valor previsto (R$)" field; required unless the category is the
+    // adjustment one (its amount is always derived, never typed - FIXALOC-01/FIXALOC-05).
+    fixedCents: z.string().optional(),
     color,
     isInvestment: z.boolean().default(false),
+    isAdjustment: z.boolean().default(false),
     subcategories: z.array(subcategory).default([]),
   })
-  .transform(({ percent, ...rest }) => ({ ...rest, percentMicro: percent }));
+  .transform(({ fixedCents, ...rest }, ctx) => {
+    if (rest.isAdjustment) return { ...rest, fixedCents: null };
+    if (fixedCents === undefined) {
+      ctx.addIssue({ code: "custom", path: ["fixedCents"], message: "Informe o valor previsto" });
+      return z.NEVER;
+    }
+    const result = parseBRL(fixedCents, { allowZero: true });
+    if (!result.ok) {
+      ctx.addIssue({ code: "custom", path: ["fixedCents"], message: result.error });
+      return z.NEVER;
+    }
+    return { ...rest, fixedCents: result.value };
+  });
 
-/** Whole category set: items parsed first, then the set rules (sum = 100%, unique names, subcategory names). */
+/**
+ * Whole category set: items parsed first, then the set rules (at most one `isAdjustment`, unique
+ * names, subcategory names). Whether the fixed amounts sum to the reference income is not checked
+ * here (see `validateCategorySet`'s doc comment).
+ */
 export const categorySetSchema = z.array(item).superRefine((items, ctx) => {
-  // An empty set removes every category: there is no sum to check.
+  // An empty set removes every category: there is nothing to cross-check.
   if (items.length === 0) return;
-  // An item that failed its own parsing was not transformed (no percentMicro): its issues are
-  // already reported, so the set rules would only add noise (e.g. "soma NaN%").
-  if (items.some((i) => typeof i.percentMicro !== "number")) return;
+  // An item that failed its own parsing was not transformed (no fixedCents): its issues are
+  // already reported, so the set rules would only add noise.
+  if (items.some((i) => typeof i.fixedCents !== "number" && i.fixedCents !== null)) return;
   const result = validateCategorySet(
-    items.map((i) => ({ name: i.name, micro: i.percentMicro, subcategories: i.subcategories })),
+    items.map((i) => ({ name: i.name, isAdjustment: i.isAdjustment, subcategories: i.subcategories })),
   );
   if (result.ok) return;
 

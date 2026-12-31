@@ -1,4 +1,4 @@
-import { formatPercent, mulDivRound, TOTAL_MICRO } from "./percent";
+import { mulDivRound, TOTAL_MICRO } from "./percent";
 import { formatBRL } from "./money";
 
 export const TOTAL_BP = 10000;
@@ -6,7 +6,7 @@ export const MAX_CATEGORY_NAME = 40;
 export const MAX_SUBCATEGORY_NAME = 40;
 export const MAX_SUBCATEGORIES = 30;
 
-export type CategoryInput = { name: string; micro: number; subcategories?: { name: string }[] };
+export type CategoryInput = { name: string; isAdjustment: boolean; subcategories?: { name: string }[] };
 
 /**
  * Failure carries field errors keyed by "<index>.name", "<index>.subcategories.<j>.name" and
@@ -17,9 +17,11 @@ export type CategorySetResult =
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 /**
- * Rules of the whole set: percentages sum to exactly 100% and names are 1..40 chars, unique ignoring
- * case. Subcategories (at most 30 per category) follow the same name rule within their category and
- * do not take part in the sum.
+ * Rules of the whole set: at most one category is marked `isAdjustment` (FIXALOC-05/06/07), and
+ * names are 1..40 chars, unique ignoring case. Subcategories (at most 30 per category) follow the
+ * same name rule within their category. Whether the fixed amounts sum to the reference income is
+ * not checked here: it depends on the income, which the server never sees (AD-011), so it is only
+ * checked client-side in `allocationView`.
  */
 export function validateCategorySet(cats: CategoryInput[]): CategorySetResult {
   const fieldErrors: Record<string, string> = {};
@@ -51,13 +53,13 @@ export function validateCategorySet(cats: CategoryInput[]): CategorySetResult {
     });
   });
 
-  const sum = cats.reduce((total, cat) => total + cat.micro, 0);
+  const adjustmentCount = cats.filter((cat) => cat.isAdjustment).length;
   const hasFieldErrors = Object.keys(fieldErrors).length > 0;
 
-  if (sum !== TOTAL_MICRO) {
+  if (adjustmentCount > 1) {
     return {
       ok: false,
-      error: `A soma dos percentuais deve ser 100% (atual: ${formatPercent(sum)})`,
+      error: "Apenas uma categoria pode ser a categoria de ajuste",
       ...(hasFieldErrors && { fieldErrors }),
     };
   }

@@ -476,14 +476,66 @@ T12 → T15
 
 **Done when**:
 
-- [ ] `validateCategorySet` (`src/lib/domain/budget.ts`) troca a regra de soma por "no máximo uma `isAdjustment: true`"
-- [ ] Duas categorias marcadas como ajuste no mesmo conjunto é rejeitado com mensagem clara
-- [ ] Zero categorias de ajuste é aceito pela regra de nome/subcategoria (a checagem de soma == receita fica só no cliente, em `allocationView`, por depender de receita — AD-011)
-- [ ] Nomes/subcategorias continuam validados como hoje; `category.test.ts` atualizado
-- [ ] `npm run test:unit` passa
+- [x] `validateCategorySet` (`src/lib/domain/budget.ts`) troca a regra de soma por "no máximo uma `isAdjustment: true`"
+- [x] Duas categorias marcadas como ajuste no mesmo conjunto é rejeitado com mensagem clara
+- [x] Zero categorias de ajuste é aceito pela regra de nome/subcategoria (a checagem de soma == receita fica só no cliente, em `allocationView`, por depender de receita — AD-011)
+- [x] Nomes/subcategorias continuam validados como hoje; `category.test.ts` atualizado
+- [x] `npm run test:unit` passa
 
 **Tests**: unit
 **Gate**: quick
+
+**Status**: ✅ Complete
+
+> **SPEC_DEVIATION 1:** `src/lib/domain/budget.test.ts` was also updated (not just `category.test.ts`,
+> which is the only test file the task body names). It is the existing unit test for
+> `validateCategorySet` itself — the function this task rewrites — and its `cats`/`withSubs` helpers and
+> sum-based assertions no longer compile/pass against the new `CategoryInput` shape
+> (`{ name, isAdjustment, subcategories? }`, no `micro`). Updating it is necessary for `npm run
+> test:unit` (the task's own gate) to pass; this is the same kind of "sibling test needs updating too"
+> situation as T4/T5 in Phase 1.
+>
+> **SPEC_DEVIATION 2 (real cross-phase blocker, confirmed with `npm run typecheck`):**
+> `src/components/category-editor.tsx:320` (Phase 3, not yet rewritten) still builds its save payload
+> with a `percent` field and feeds `categorySetSchema`'s parsed output straight into `sealCategorySet`
+> (which still requires `percentMicro: number` on `CategoryDraft`, per T7). Since `categorySetSchema`'s
+> item no longer produces `percentMicro` (it produces `fixedCents`/`isAdjustment` instead), this one
+> call site now fails to typecheck, and at runtime every row would fail parsing with "Informe o valor
+> previsto" (no `fixedCents` is ever sent). I did not touch `category-editor.tsx` (Phase 3 file, not in
+> this task's `Where`). **This is expected and already covered**: T14 ("`save()` envia
+> `fixedCents`/`isAdjustment`... chamando a versão estendida de `sealCategorySet`") is explicitly the
+> task that rewires this call site. Net effect for the next batch: `npm run typecheck` will show this
+> one pre-existing error in `category-editor.tsx` until T14 runs — do not treat it as something T12 or
+> T13 need to silently fix as a side effect; T14 owns it.
+
+**Test Adequacy Review:**
+
+*Check A - Sufficient (coverage mapping):*
+
+| Done-when criterion / spec AC | `file:line` + assertion | Spec-defined outcome | Covered? |
+| --- | --- | --- | --- |
+| Troca a regra de soma por "no máximo uma `isAdjustment: true`" | `src/lib/domain/budget.test.ts` (new) `"accepts a set with exactly one adjustment category"` - `expect(validateCategorySet(set)).toEqual({ ok: true })` | Aceito com exatamente uma | ✅ Yes |
+| Duas categorias de ajuste rejeitadas com mensagem clara | `budget.test.ts` `"rejects a set with two adjustment categories with the spec message"` - `expect(validateCategorySet(set)).toMatchObject({ ok: false, error: "Apenas uma categoria pode ser a categoria de ajuste" })` | Mensagem exata, `ok: false` | ✅ Yes |
+| Zero categorias de ajuste aceito pela regra de nome/subcategoria | `budget.test.ts` `"accepts a set with no adjustment category"` + `category.test.ts` `"accepts a set with zero adjustment categories..."` - ambos `toEqual({ ok: true })` / `.success).toBe(true)` | Aceito, sem checagem de soma | ✅ Yes |
+| Nomes/subcategorias continuam validados como hoje | `budget.test.ts:41-79` e `:extends subcategories describe` (testes pré-existentes, só com `isAdjustment` no lugar de `micro`), todos continuam passando | Mesmas mensagens/paths de erro de hoje | ✅ Yes |
+| `fixedCents` obrigatório fora da categoria de ajuste (zod) | `category.test.ts` `"rejects a missing fixedCents for a non-adjustment category..."` - `expect(issues(...)).toEqual([{ path: "0.fixedCents", message: "Informe o valor previsto" }])` | Erro de campo específico | ✅ Yes |
+| Categoria de ajuste nunca usa o `fixedCents` enviado (sempre derivado) | `category.test.ts` `"ignores fixedCents sent for the adjustment category..."` - `expect(first.fixedCents).toBeNull()` | `fixedCents: null` mesmo com valor enviado | ✅ Yes |
+
+*Check C - Necessary (reverse mapping):*
+
+| `file:line` + assertion | Maps to | Keep? |
+| --- | --- | --- |
+| `budget.test.ts` new "adjustment category" tests (4 cases) | T11 Done-when: regra de soma → regra de ajuste | ✅ Keep |
+| `category.test.ts` "categorySetSchema isAdjustment" describe (6 cases) | T11 Done-when + FIXALOC-05/06/07 (eleição exclusiva, refletida na validação estrutural) | ✅ Keep |
+| `category.test.ts` fixedCents format/required tests | T11 "What": campo numérico vira `fixedCents` (obrigatório fora da categoria de ajuste) | ✅ Keep |
+| Pre-existing name/color/subcategory tests, field renamed only | Done-when: "nomes/subcategorias continuam validados como hoje" (regression guard, not new scope) | ✅ Keep |
+
+- [x] Check A: every criterion covered with `file:line` evidence
+- [x] Check B: no shallow assertions - every test asserts the exact `ok`/`error`/`fieldErrors` value or parsed output, not just `success`/`ok` booleans (two explicitly check booleans only where the spec itself does not define a distinguishing message — e.g. "accepts a set whose fixed amounts do not sum to anything" — marked as acceptable since the absence of a sum rule is the only assertable outcome)
+- [x] Check C: every new/changed test maps to a Done-when criterion or the task's "What"; no speculative tests
+- [x] Check D: guideline conformance - followed `budget.test.ts`/`category.test.ts`'s existing helper/`describe` structure, pt-BR error messages, `issues()`/`fieldErrorsOf()` helpers unchanged
+
+**Verdict**: All criteria covered, spec outcomes matched, no shallow assertions, all tests necessary.
 
 ---
 

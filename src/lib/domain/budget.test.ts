@@ -8,40 +8,38 @@ import {
   validateCategorySet,
 } from "./budget";
 
-/** Percentages in basis points (1% = 100) for readability; the domain takes micro-percent. */
-const cats = (...bps: number[]) => bps.map((bp, i) => ({ name: `Categoria ${i + 1}`, micro: bp * 10000 }));
+/** Plain (non-adjustment) categories for readability; the domain only needs name/isAdjustment here. */
+const cats = (...names: string[]) => names.map((name) => ({ name, isAdjustment: false }));
 
 describe("validateCategorySet", () => {
-  it("accepts a set that sums to 100% (30/30/10/10/20)", () => {
-    expect(validateCategorySet(cats(3000, 3000, 1000, 1000, 2000))).toEqual({ ok: true });
+  it("accepts a set with no adjustment category", () => {
+    expect(validateCategorySet(cats("A", "B", "C", "D", "E"))).toEqual({ ok: true });
   });
 
-  it("rejects a set summing 105% with the spec message", () => {
-    const result = validateCategorySet(cats(3000, 3000, 1000, 1000, 2000, 500));
-    expect(result).toMatchObject({
+  it("accepts a set with exactly one adjustment category", () => {
+    const set = cats("A", "B", "C");
+    set[1] = { ...set[1], isAdjustment: true };
+    expect(validateCategorySet(set)).toEqual({ ok: true });
+  });
+
+  it("rejects a set with two adjustment categories with the spec message", () => {
+    const set = cats("A", "B", "C");
+    set[0] = { ...set[0], isAdjustment: true };
+    set[2] = { ...set[2], isAdjustment: true };
+    expect(validateCategorySet(set)).toMatchObject({
       ok: false,
-      error: "A soma dos percentuais deve ser 100% (atual: 105%)",
+      error: "Apenas uma categoria pode ser a categoria de ajuste",
     });
   });
 
-  it("rejects an empty set with (atual: 0%)", () => {
-    expect(validateCategorySet([])).toMatchObject({
-      ok: false,
-      error: "A soma dos percentuais deve ser 100% (atual: 0%)",
-    });
-  });
-
-  it("shows fractional sums with up to 2 decimals in the message", () => {
-    expect(validateCategorySet(cats(3333, 3333, 3333))).toMatchObject({
-      ok: false,
-      error: "A soma dos percentuais deve ser 100% (atual: 99,99%)",
-    });
+  it("accepts an empty set", () => {
+    expect(validateCategorySet([])).toEqual({ ok: true });
   });
 
   it("rejects an empty name with an error on that field", () => {
     const result = validateCategorySet([
-      { name: "  ", micro: 50000000 },
-      { name: "Lazer", micro: 50000000 },
+      { name: "  ", isAdjustment: false },
+      { name: "Lazer", isAdjustment: false },
     ]);
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -51,8 +49,8 @@ describe("validateCategorySet", () => {
 
   it("rejects a 41-character name with an error on that field", () => {
     const result = validateCategorySet([
-      { name: "Lazer", micro: 50000000 },
-      { name: "a".repeat(41), micro: 50000000 },
+      { name: "Lazer", isAdjustment: false },
+      { name: "a".repeat(41), isAdjustment: false },
     ]);
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -62,20 +60,32 @@ describe("validateCategorySet", () => {
   it("accepts a 40-character name", () => {
     expect(
       validateCategorySet([
-        { name: "a".repeat(40), micro: 50000000 },
-        { name: "Lazer", micro: 50000000 },
+        { name: "a".repeat(40), isAdjustment: false },
+        { name: "Lazer", isAdjustment: false },
       ]),
     ).toEqual({ ok: true });
   });
 
   it("rejects case-insensitive duplicate names (Lazer/lazer) on the repeated field", () => {
     const result = validateCategorySet([
-      { name: "Lazer", micro: 50000000 },
-      { name: "lazer", micro: 50000000 },
+      { name: "Lazer", isAdjustment: false },
+      { name: "lazer", isAdjustment: false },
     ]);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(Object.keys(result.fieldErrors ?? {})).toEqual(["1.name"]);
+  });
+
+  it("reports both the two-adjustment error and field errors when both apply", () => {
+    const result = validateCategorySet([
+      { name: "Lazer", isAdjustment: true },
+      { name: "lazer", isAdjustment: true },
+    ]);
+    expect(result).toMatchObject({
+      ok: false,
+      error: "Apenas uma categoria pode ser a categoria de ajuste",
+      fieldErrors: { "1.name": "Já existe uma categoria com este nome" },
+    });
   });
 });
 
@@ -191,7 +201,7 @@ describe("validateCategorySet subcategories", () => {
   const withSubs = (...subs: string[][]) =>
     subs.map((names, i) => ({
       name: `Categoria ${i + 1}`,
-      micro: 100000000 / subs.length,
+      isAdjustment: false,
       subcategories: names.map((name) => ({ name })),
     }));
   const fieldErrorsOf = (result: ReturnType<typeof validateCategorySet>) =>
@@ -199,7 +209,7 @@ describe("validateCategorySet subcategories", () => {
 
   it("accepts valid subcategories and items without subcategories", () => {
     expect(validateCategorySet(withSubs(["Restaurante", "Streaming"], []))).toEqual({ ok: true });
-    expect(validateCategorySet(cats(5000, 5000))).toEqual({ ok: true });
+    expect(validateCategorySet(cats("A", "B"))).toEqual({ ok: true });
   });
 
   it("rejects an empty subcategory name on that field", () => {
@@ -247,14 +257,14 @@ describe("validateCategorySet subcategories", () => {
     });
   });
 
-  it("keeps the 100% rule independent of the subcategories", () => {
+  it("keeps the at-most-one-adjustment rule independent of the subcategories", () => {
     const set = [
-      { name: "A", micro: 60000000, subcategories: [{ name: "X" }] },
-      { name: "B", micro: 30000000, subcategories: [{ name: "Y" }] },
+      { name: "A", isAdjustment: true, subcategories: [{ name: "X" }] },
+      { name: "B", isAdjustment: true, subcategories: [{ name: "Y" }] },
     ];
     expect(validateCategorySet(set)).toMatchObject({
       ok: false,
-      error: "A soma dos percentuais deve ser 100% (atual: 90%)",
+      error: "Apenas uma categoria pode ser a categoria de ajuste",
     });
   });
 });
