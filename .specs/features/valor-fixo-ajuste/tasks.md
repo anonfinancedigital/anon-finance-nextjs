@@ -274,14 +274,56 @@ T12 → T15
 
 **Done when**:
 
-- [ ] `fixedChange` só aparece quando o valor fixo resolvido no mês corrente muda (categoria nova sempre manda)
-- [ ] `adjustmentChange` só aparece quando a marcação resolvida no mês corrente muda
-- [ ] Categoria marcada como ajuste nunca recebe `fixedChange` (seu valor não é cifrado/salvo, é sempre derivado)
-- [ ] `seal-categories.test.ts` atualizado: categoria nova, valor igual ao em força (sem change), valor diferente (com change), troca de categoria de ajuste
-- [ ] `npm run test:unit` passa
+- [x] `fixedChange` só aparece quando o valor fixo resolvido no mês corrente muda (categoria nova sempre manda)
+- [x] `adjustmentChange` só aparece quando a marcação resolvida no mês corrente muda
+- [x] Categoria marcada como ajuste nunca recebe `fixedChange` (seu valor não é cifrado/salvo, é sempre derivado)
+- [x] `seal-categories.test.ts` atualizado: categoria nova, valor igual ao em força (sem change), valor diferente (com change), troca de categoria de ajuste
+- [x] `npm run test:unit` passa
 
 **Tests**: unit
 **Gate**: quick
+
+> **SPEC_DEVIATION:** `CategoryDraft.isAdjustment` is optional (`isAdjustment?: boolean`, omitted = false),
+> not required `boolean` as design.md specifies. Required would break `category-editor.tsx:320`
+> (Phase 3, not yet updated to send it) and `src/lib/vault/open.test.ts` (which builds `CategoryDraft`-
+> shaped objects via `sealCategorySet` without it) — confirmed by running `npm run typecheck` with the
+> field required. Same cross-phase pattern as T3/T4/T5's deviations. T13/T14 (the tasks that add the
+> adjustment toggle to the UI) should start passing `isAdjustment` explicitly; the optional type keeps
+> working either way (omitted continues to mean "not the adjustment category").
+
+**Test Adequacy Review:**
+
+*Check A - Sufficient (coverage mapping):*
+
+| Done-when criterion / spec AC | `file:line` + assertion | Spec-defined outcome | Covered? |
+| --- | --- | --- | --- |
+| `fixedChange` só aparece quando o valor difere do vigente | `src/lib/vault/seal-categories.test.ts:162-171` - `expect(await decryptField(dek, change.fixedCt, ...)).toBe("20000")` | Novo valor cifrado sob o AAD de `category_fixed` | ✅ Yes |
+| Valor igual ao vigente não gera `fixedChange` | `seal-categories.test.ts:153-160` - `expect(dto.items[0]).not.toHaveProperty("fixedChange")` | Sem `fixedChange` | ✅ Yes |
+| Categoria nova sempre manda `fixedChange` | `seal-categories.test.ts:137-151` - `expect(item.fixedChange!.fromMonth).toBe("2026-10-01")` | `fixedChange` presente com o mês corrente | ✅ Yes |
+| Categoria de ajuste nunca recebe `fixedChange` | `seal-categories.test.ts:173-180` - `expect(dto.items[0]).not.toHaveProperty("fixedChange")` | Nenhum `fixedChange`, mesmo com `fixedCents` informado | ✅ Yes |
+| `adjustmentChange` só aparece quando a marcação muda (false→true) | `seal-categories.test.ts:182-191` - `expect(dto.items[0].adjustmentChange).toEqual({ fromMonth: "2026-10-01", isAdjustment: true })` | `adjustmentChange` com o novo valor | ✅ Yes |
+| `adjustmentChange` (true→false) | `seal-categories.test.ts:193-203` - `expect(dto.items[0].adjustmentChange).toEqual({ fromMonth: "2026-10-01", isAdjustment: false })` | `adjustmentChange` com `isAdjustment: false` | ✅ Yes |
+| Marcação igual à vigente não gera `adjustmentChange` | `seal-categories.test.ts:205-213` - `expect(dto.items[0]).not.toHaveProperty("adjustmentChange")` | Sem `adjustmentChange` | ✅ Yes |
+| Categoria nova sem marcação de ajuste (padrão false) não gera `adjustmentChange` | `seal-categories.test.ts:216-225` - `expect(dto.items[0]).not.toHaveProperty("adjustmentChange")` | Sem `adjustmentChange` (igual ao padrão) | ✅ Yes |
+
+*Check C - Necessary (reverse mapping):*
+
+| `file:line` + assertion | Maps to | Keep? |
+| --- | --- | --- |
+| `seal-categories.test.ts:137-151` | T7 Done-when: "categoria nova sempre manda" | ✅ Keep |
+| `seal-categories.test.ts:153-160` | T7 Done-when: "valor igual ao em força (sem change)" | ✅ Keep |
+| `seal-categories.test.ts:162-171` | T7 Done-when: "valor diferente (com change)" | ✅ Keep |
+| `seal-categories.test.ts:173-180` | T7 Done-when + FIXALOC-01 (campo da categoria de ajuste é sempre derivado) | ✅ Keep |
+| `seal-categories.test.ts:182-225` (4 tests) | T7 Done-when: "troca de categoria de ajuste" + FIXALOC-08 | ✅ Keep |
+
+- [x] Check A: every criterion covered with `file:line` evidence
+- [x] Check B: no shallow assertions (every test asserts the decrypted value or the exact object shape, not just presence of a call)
+- [x] Check C: every new test maps to a Done-when criterion; no speculative tests
+- [x] Check D: guideline conformance - followed `seal-categories.test.ts`'s existing naming (pt-BR, behavior-first) and structure (own `describe` block per concern, matching the file's existing pattern)
+
+**Verdict**: All criteria covered, spec outcomes matched, no shallow assertions, all tests necessary.
+
+**Status**: ✅ Complete
 
 ---
 
