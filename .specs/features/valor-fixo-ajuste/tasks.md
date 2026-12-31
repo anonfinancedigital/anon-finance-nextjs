@@ -119,15 +119,17 @@ T12 → T15
 
 **Done when**:
 
-- [ ] Categoria não-ajuste com valor fixo resolvido ignora mudança de receita (alvo não muda quando só `incomeCents` muda)
-- [ ] Categoria de ajuste = `income − soma das demais`, recalculada a cada chamada
-- [ ] Alvo da categoria de ajuste trava em 0 e `adjustmentClamped: true` quando o bruto seria negativo
-- [ ] Categoria sem versão de `category_fixed`/`category_adjustment` cai no cálculo legado por percentual, idêntico ao comportamento atual
-- [ ] `buildMonthlySummary` continua reportando `targetCents`/`remainingCents`/`overspent`/`exceeded` corretamente com os novos alvos
-- [ ] `npm run test:unit` passa
+- [x] Categoria não-ajuste com valor fixo resolvido ignora mudança de receita (alvo não muda quando só `incomeCents` muda)
+- [x] Categoria de ajuste = `income − soma das demais`, recalculada a cada chamada
+- [x] Alvo da categoria de ajuste trava em 0 e `adjustmentClamped: true` quando o bruto seria negativo
+- [x] Categoria sem versão de `category_fixed`/`category_adjustment` cai no cálculo legado por percentual, idêntico ao comportamento atual
+- [x] `buildMonthlySummary` continua reportando `targetCents`/`remainingCents`/`overspent`/`exceeded` corretamente com os novos alvos
+- [x] `npm run test:unit` passa
 
 **Tests**: unit
 **Gate**: quick
+
+**Status**: ✅ Complete
 
 ---
 

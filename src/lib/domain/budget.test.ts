@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { allocateCents, buildMonthlySummary, formatRemaining, shareBp, validateCategorySet } from "./budget";
+import {
+  allocateCents,
+  buildMonthlySummary,
+  formatRemaining,
+  resolveCategoryTargets,
+  shareBp,
+  validateCategorySet,
+} from "./budget";
 
 /** Percentages in basis points (1% = 100) for readability; the domain takes micro-percent. */
 const cats = (...bps: number[]) => bps.map((bp, i) => ({ name: `Categoria ${i + 1}`, micro: bp * 10000 }));
@@ -569,5 +576,118 @@ describe("formatRemaining", () => {
 
   it("shows a 5000 excess over a zero target as +R$ 50,00", () => {
     expect(formatRemaining(row(0, 5000, true))).toBe(`+R$${nbsp}50,00`);
+  });
+});
+
+describe("resolveCategoryTargets", () => {
+  const base = { id: "c1", name: "Aluguel", percentMicro: 0, color: 1, subcategories: [] };
+
+  it("a non-adjustment category with a resolved fixed amount ignores income changes", () => {
+    const cat = { ...base, fixedCentsResolved: 120000 };
+    expect(resolveCategoryTargets([cat], 500000)).toEqual([{ targetCents: 120000, adjustmentClamped: false }]);
+    expect(resolveCategoryTargets([cat], 200000)).toEqual([{ targetCents: 120000, adjustmentClamped: false }]);
+    expect(resolveCategoryTargets([cat], 0)).toEqual([{ targetCents: 120000, adjustmentClamped: false }]);
+  });
+
+  it("the adjustment category is income minus the sum of the other categories' fixed targets", () => {
+    const fixed = { ...base, id: "c1", fixedCentsResolved: 120000 };
+    const adjustment = { ...base, id: "c2", isAdjustment: true };
+    expect(resolveCategoryTargets([fixed, adjustment], 500000)).toEqual([
+      { targetCents: 120000, adjustmentClamped: false },
+      { targetCents: 380000, adjustmentClamped: false },
+    ]);
+  });
+
+  it("the adjustment category recomputes every call as income changes", () => {
+    const fixed = { ...base, id: "c1", fixedCentsResolved: 120000 };
+    const adjustment = { ...base, id: "c2", isAdjustment: true };
+    expect(resolveCategoryTargets([fixed, adjustment], 200000)[1]).toEqual({
+      targetCents: 80000,
+      adjustmentClamped: false,
+    });
+    expect(resolveCategoryTargets([fixed, adjustment], 900000)[1]).toEqual({
+      targetCents: 780000,
+      adjustmentClamped: false,
+    });
+  });
+
+  it("clamps the adjustment category to 0 and flags adjustmentClamped when the fixed sum exceeds income", () => {
+    const fixed = { ...base, id: "c1", fixedCentsResolved: 120000 };
+    const adjustment = { ...base, id: "c2", isAdjustment: true };
+    expect(resolveCategoryTargets([fixed, adjustment], 100000)[1]).toEqual({
+      targetCents: 0,
+      adjustmentClamped: true,
+    });
+  });
+
+  it("a category without a resolved fixed amount falls back to the legacy percent allocation, identical to allocateCents", () => {
+    const legacy = { ...base, percentMicro: 30000000 };
+    expect(resolveCategoryTargets([legacy], 500000)).toEqual([
+      { targetCents: allocateCents(500000, 30000000), adjustmentClamped: false },
+    ]);
+  });
+});
+
+describe("buildMonthlySummary with fixed amounts and an adjustment category", () => {
+  const aluguel = {
+    id: "c1",
+    name: "Aluguel",
+    percentMicro: 0,
+    color: 1,
+    subcategories: [],
+    fixedCentsResolved: 120000,
+  };
+  const lazer = { id: "c2", name: "Lazer", percentMicro: 0, color: 2, subcategories: [], isAdjustment: true };
+
+  it("a fixed category's target does not move when income changes, only the adjustment category's does", () => {
+    const low = buildMonthlySummary({
+      categories: [aluguel, lazer],
+      incomeCents: 500000,
+      spentByCategory: new Map(),
+    });
+    const high = buildMonthlySummary({
+      categories: [aluguel, lazer],
+      incomeCents: 900000,
+      spentByCategory: new Map(),
+    });
+    expect(low.rows[0].targetCents).toBe(120000);
+    expect(high.rows[0].targetCents).toBe(120000);
+    expect(low.rows[1].targetCents).toBe(380000);
+    expect(high.rows[1].targetCents).toBe(780000);
+  });
+
+  it("flags adjustmentClamped on the adjustment row and clamps it to 0 when fixed amounts exceed income", () => {
+    const { rows } = buildMonthlySummary({
+      categories: [aluguel, lazer],
+      incomeCents: 100000,
+      spentByCategory: new Map(),
+    });
+    expect(rows[1]).toMatchObject({ targetCents: 0, adjustmentClamped: true });
+    expect(rows[0]).toMatchObject({ adjustmentClamped: false });
+  });
+
+  it("a category without category_fixed/category_adjustment versions falls back to the legacy percent target, same as before this feature", () => {
+    const legacy = { id: "c3", name: "Conforto", percentMicro: 30000000, color: 3, subcategories: [] };
+    const { rows } = buildMonthlySummary({
+      categories: [legacy],
+      incomeCents: 500000,
+      spentByCategory: new Map([["c3", 1000]]),
+    });
+    expect(rows[0]).toMatchObject({ targetCents: allocateCents(500000, 30000000), adjustmentClamped: false });
+  });
+
+  it("still reports remainingCents/overspent/exceeded correctly off the resolved target", () => {
+    const { rows } = buildMonthlySummary({
+      categories: [aluguel],
+      incomeCents: 500000,
+      spentByCategory: new Map([["c1", 160000]]),
+    });
+    expect(rows[0]).toMatchObject({
+      targetCents: 120000,
+      remainingCents: -40000,
+      overspent: true,
+      overspentCents: 40000,
+      exceeded: false,
+    });
   });
 });
