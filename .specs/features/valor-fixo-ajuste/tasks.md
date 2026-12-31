@@ -204,13 +204,17 @@ T12 → T15
 
 **Done when**:
 
-- [ ] Com categoria de ajuste eleita, `saveDisabled` é sempre `false` (quando há ao menos 1 linha) e `showAdjust` é `false` (a barra de rebalanceamento manual não aparece)
-- [ ] Sem categoria de ajuste eleita, mantém o comportamento equivalente ao atual, mas comparando centavos
-- [ ] `allocation-view.test.ts` atualizado
-- [ ] `npm run test:unit` passa
+- [x] Com categoria de ajuste eleita, `saveDisabled` é sempre `false` (quando há ao menos 1 linha) e `showAdjust` é `false` (a barra de rebalanceamento manual não aparece)
+- [x] Sem categoria de ajuste eleita, mantém o comportamento equivalente ao atual, mas comparando centavos
+- [x] `allocation-view.test.ts` atualizado
+- [x] `npm run test:unit` passa
 
 **Tests**: unit
 **Gate**: quick
+
+**Status**: ✅ Complete
+
+> **Nota de implementação:** `allocationView` ganhou os parâmetros `incomeCents`/`hasAdjustment` entre `sumCents` e `savedCount`/`dirty` (assinatura antiga: `(rowCount, sumMicro, savedCount?, dirty?)`). `category-editor.tsx` (Fase 3, T12) ainda chama a assinatura antiga por posição; isso compila (os tipos `number`/`boolean` ainda batem por acidente posicional) mas calcula errado até T12 trocar a chamada — confirmado com `npm run typecheck`, sem erros, não é um blocker de build.
 
 ---
 
