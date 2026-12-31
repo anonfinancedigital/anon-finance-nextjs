@@ -384,6 +384,7 @@ T12 → T15
 
 - [ ] Digitar no campo R$ atualiza o estado da linha; o campo % correspondente não aceita input e reflete o valor derivado
 - [ ] Sem receita de referência, o percentual mostra "—" em vez de erro
+- [ ] A chamada a `allocationView(...)` em `category-editor.tsx` é corrigida para a assinatura nova (`incomeCents`/`hasAdjustment` entre `sumCents` e `savedCount`/`dirty` — ver nota em T5): hoje compila por coincidência posicional mas calcula errado
 - [ ] `npm run lint && npm run typecheck` passam
 
 **Tests**: none
