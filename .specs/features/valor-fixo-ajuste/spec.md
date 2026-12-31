@@ -108,25 +108,25 @@ Hoje a alocação de categorias guarda um percentual (`percentMicro`) por catego
 
 | Requirement ID | Story | Phase | Status |
 | --------------- | ----------- | ------ | ------- |
-| FIXALOC-01 | P1: Valor fixo como dado principal | Tasks | Implementing (T7/T11/T12 done) |
-| FIXALOC-02 | P1: Valor fixo como dado principal | Tasks | Implementing (T2/T12 done) |
-| FIXALOC-03 | P1: Valor fixo como dado principal | Tasks | Implementing (T12 done) |
-| FIXALOC-04 | P1: Valor fixo como dado principal | Tasks | Implementing (T12 done) |
-| FIXALOC-05 | P1: Eleger categoria de ajuste | Tasks | Implementing (T11/T13 done) |
-| FIXALOC-06 | P1: Eleger categoria de ajuste | Tasks | Implementing (T11/T13 done) |
-| FIXALOC-07 | P1: Eleger categoria de ajuste | Tasks | Implementing (T11/T13 done) |
-| FIXALOC-08 | P1: Eleger categoria de ajuste | Tasks | Implementing (T6/T7/T8/T9/T10/T14 done) |
-| FIXALOC-09 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T1/T2/T9/T16 done) |
-| FIXALOC-10 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T1/T2/T9/T16 done) |
-| FIXALOC-11 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T2/T13 done) |
-| FIXALOC-12 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T3/T4/T5/T11/T14 done) |
-| FIXALOC-13 | P1: Categoria de ajuste absorve variação | Tasks | Implementing (T15 done) |
+| FIXALOC-01 | P1: Valor fixo como dado principal | Tasks | ✅ Verified |
+| FIXALOC-02 | P1: Valor fixo como dado principal | Tasks | ✅ Verified |
+| FIXALOC-03 | P1: Valor fixo como dado principal | Tasks | ✅ Verified |
+| FIXALOC-04 | P1: Valor fixo como dado principal | Tasks | ✅ Verified |
+| FIXALOC-05 | P1: Eleger categoria de ajuste | Tasks | ✅ Verified |
+| FIXALOC-06 | P1: Eleger categoria de ajuste | Tasks | ✅ Verified |
+| FIXALOC-07 | P1: Eleger categoria de ajuste | Tasks | ✅ Verified |
+| FIXALOC-08 | P1: Eleger categoria de ajuste | Tasks | ✅ Verified |
+| FIXALOC-09 | P1: Categoria de ajuste absorve variação | Tasks | ✅ Verified |
+| FIXALOC-10 | P1: Categoria de ajuste absorve variação | Tasks | ✅ Verified |
+| FIXALOC-11 | P1: Categoria de ajuste absorve variação | Tasks | ✅ Verified |
+| FIXALOC-12 | P1: Categoria de ajuste absorve variação | Tasks | ✅ Verified |
+| FIXALOC-13 | P1: Categoria de ajuste absorve variação | Tasks | ✅ Verified |
 
 **ID format:** `FIXALOC-NN`
 
 **Status values:** Pending → In Design → In Tasks → Implementing → Verified
 
-**Coverage:** 13 total, 13 mapped to tasks, 0 unmapped (ver `.specs/features/valor-fixo-ajuste/tasks.md` para o mapeamento tarefa↔requisito e o estado de cada tarefa; nenhum requisito é "Verified" até o Verifier rodar ao final da Execute).
+**Coverage:** 13 total, 13 mapped to tasks, 0 unmapped, 13 verified (ver `.specs/features/valor-fixo-ajuste/tasks.md` para o mapeamento tarefa↔requisito e `.specs/features/valor-fixo-ajuste/validation.md` para a evidência por requisito).
 
 ---
 
