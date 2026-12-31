@@ -151,11 +151,13 @@ T12 → T15
 
 **Done when**:
 
-- [ ] Nova função resolve a categoria escolhida para fechar a soma com a receita, em centavos, com erro quando o resultado ficaria negativo, com testes em `fixed-sum.test.ts`
-- [ ] `npm run test:unit` passa
+- [x] Nova função resolve a categoria escolhida para fechar a soma com a receita, em centavos, com erro quando o resultado ficaria negativo, com testes em `fixed-sum.test.ts`
+- [x] `npm run test:unit` passa
 
 **Tests**: unit
 **Gate**: quick
+
+**Status**: ✅ Complete
 
 ---
 
