@@ -164,6 +164,8 @@ T12 → T15
 ### T4: `sum-warning.ts` compara soma de categorias fixas contra a receita, em centavos
 
 **What**: Reescrever `sumGap` (ou equivalente) em `src/lib/domain/sum-warning.ts` para comparar `sumCents` (soma das categorias não-ajuste) contra `incomeCents` diretamente, substituindo a comparação por percentual (`sumMicro` vs `TOTAL_MICRO`). Usado só no caso "sem categoria de ajuste eleita" (FIXALOC-12).
+
+> **SPEC_DEVIATION (decidido na Execute, Fase 1):** implementado como uma função nova, `incomeGap`/`IncomeGap`, em vez de reescrever `sumGap`/`SumGap` no lugar. `sum-status-bar.tsx` (Fase 3, T14) ainda importa `sumGap` com `incomeCents: number | null` (tentei trocar a assinatura para `incomeCents: number` e `npm run typecheck` quebrou em `sum-status-bar.tsx:61` e em `allocation-view.ts`, que T5 já ia alterar de qualquer forma). `sumGap`/`SumGap` continuam no arquivo, intactos, para `sum-status-bar.tsx`; T14 troca essa chamada para `incomeGap` (junto com a troca de `adjustToTotal`/`resolveAdjustKey` já prevista lá) e só então `sumGap`/`SumGap` ficam órfãos e podem ser removidos.
 **Where**: `src/lib/domain/sum-warning.ts`
 **Depends on**: T3
 **Reuses**: Textos e tom (`over`/`under`/`exact`) de `sumGap` atual
@@ -176,12 +178,14 @@ T12 → T15
 
 **Done when**:
 
-- [ ] `sumGap`-equivalente recebe soma e receita em centavos e devolve a mesma forma de resultado (direção + texto)
-- [ ] `sum-warning.test.ts` atualizado cobrindo exato, acima e abaixo da receita
-- [ ] `npm run test:unit` passa
+- [x] `sumGap`-equivalente recebe soma e receita em centavos e devolve a mesma forma de resultado (direção + texto)
+- [x] `sum-warning.test.ts` atualizado cobrindo exato, acima e abaixo da receita
+- [x] `npm run test:unit` passa
 
 **Tests**: unit
 **Gate**: quick
+
+**Status**: ✅ Complete
 
 ---
 
