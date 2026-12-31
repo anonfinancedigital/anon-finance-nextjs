@@ -5,15 +5,16 @@ import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
-import { adjustToTotal, formatPercent, TOTAL_MICRO } from "@/lib/domain/percent";
-import { sumGap } from "@/lib/domain/sum-warning";
+import { adjustToIncome } from "@/lib/domain/fixed-sum";
+import { formatBRL } from "@/lib/domain/money";
+import { incomeGap } from "@/lib/domain/sum-warning";
 
 export type AdjustOption = {
   /** Stable key of the category row. */
   key: string;
   label: string;
-  /** Valid percentage of the row in micro-percent, or null. */
-  micro: number | null;
+  /** Valid target of the row, in cents, or null. */
+  cents: number | null;
 };
 
 /**
@@ -22,7 +23,7 @@ export type AdjustOption = {
  * is blocked in text, since a disabled button has no hover on touch screens.
  */
 export function SumStatusBar({
-  sumMicro,
+  sumCents,
   incomeCents,
   hasRows,
   dirty,
@@ -38,12 +39,14 @@ export function SumStatusBar({
   saveHint,
   saveHintId,
 }: {
-  sumMicro: number;
-  incomeCents: number | null;
+  /** Sum (in cents) of the non-adjustment categories' targets. */
+  sumCents: number;
+  /** Reference income, in cents; 0 while it is unknown (no categories close any gap against it then). */
+  incomeCents: number;
   /** False when the set has no rows (only its removal is left to save): there is no sum to report. */
   hasRows: boolean;
   dirty: boolean;
-  /** The select and the apply button: only with at least two rows while the sum is not 100%. */
+  /** The select and the apply button: only with at least two rows while the sum is not the reference income. */
   showAdjust: boolean;
   options: AdjustOption[];
   /** Key of the row that would absorb the gap. */
@@ -58,11 +61,11 @@ export function SumStatusBar({
   saveHintId: string;
 }) {
   const selectId = useId();
-  const gap = sumGap(sumMicro, incomeCents);
-  const over = sumMicro > TOTAL_MICRO;
+  const gap = incomeGap(sumCents, incomeCents);
+  const over = sumCents > incomeCents;
   const selected = options.find((o) => o.key === target);
   // The same math "apply" runs, shown before the click.
-  const preview = selected ? adjustToTotal(selected.micro ?? 0, sumMicro) : null;
+  const preview = selected ? adjustToIncome(selected.cents ?? 0, sumCents, incomeCents) : null;
 
   return (
     <div className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 space-y-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-lg md:bottom-4">
@@ -77,7 +80,7 @@ export function SumStatusBar({
           ) : (
             <AlertCircleIcon aria-hidden className="size-4 shrink-0" />
           )}
-          {gap.direction === "exact" ? "100% alocado" : gap.text}
+          {gap.direction === "exact" ? "Receita totalmente alocada" : gap.text}
           {dirty && <span className="font-normal text-muted-foreground">· Alterações não salvas</span>}
         </p>
       )}
@@ -99,7 +102,7 @@ export function SumStatusBar({
           {selected && preview && (
             <span className="text-sm tabular-nums text-muted-foreground" aria-live="polite">
               {preview.ok
-                ? `${formatPercent(selected.micro ?? 0)} → ${formatPercent(preview.value)}`
+                ? `${formatBRL(selected.cents ?? 0)} → ${formatBRL(preview.value)}`
                 : "Não cabe nesta categoria"}
             </span>
           )}

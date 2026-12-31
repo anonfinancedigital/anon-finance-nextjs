@@ -1,4 +1,4 @@
-import { formatPercent, mulDivRound, TOTAL_MICRO } from "./percent";
+import { mulDivRound, TOTAL_MICRO } from "./percent";
 import { formatBRL } from "./money";
 
 export const TOTAL_BP = 10000;
@@ -6,7 +6,7 @@ export const MAX_CATEGORY_NAME = 40;
 export const MAX_SUBCATEGORY_NAME = 40;
 export const MAX_SUBCATEGORIES = 30;
 
-export type CategoryInput = { name: string; micro: number; subcategories?: { name: string }[] };
+export type CategoryInput = { name: string; isAdjustment: boolean; subcategories?: { name: string }[] };
 
 /**
  * Failure carries field errors keyed by "<index>.name", "<index>.subcategories.<j>.name" and
@@ -17,9 +17,11 @@ export type CategorySetResult =
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 /**
- * Rules of the whole set: percentages sum to exactly 100% and names are 1..40 chars, unique ignoring
- * case. Subcategories (at most 30 per category) follow the same name rule within their category and
- * do not take part in the sum.
+ * Rules of the whole set: at most one category is marked `isAdjustment` (FIXALOC-05/06/07), and
+ * names are 1..40 chars, unique ignoring case. Subcategories (at most 30 per category) follow the
+ * same name rule within their category. Whether the fixed amounts sum to the reference income is
+ * not checked here: it depends on the income, which the server never sees (AD-011), so it is only
+ * checked client-side in `allocationView`.
  */
 export function validateCategorySet(cats: CategoryInput[]): CategorySetResult {
   const fieldErrors: Record<string, string> = {};
@@ -51,13 +53,13 @@ export function validateCategorySet(cats: CategoryInput[]): CategorySetResult {
     });
   });
 
-  const sum = cats.reduce((total, cat) => total + cat.micro, 0);
+  const adjustmentCount = cats.filter((cat) => cat.isAdjustment).length;
   const hasFieldErrors = Object.keys(fieldErrors).length > 0;
 
-  if (sum !== TOTAL_MICRO) {
+  if (adjustmentCount > 1) {
     return {
       ok: false,
-      error: `A soma dos percentuais deve ser 100% (atual: ${formatPercent(sum)})`,
+      error: "Apenas uma categoria pode ser a categoria de ajuste",
       ...(hasFieldErrors && { fieldErrors }),
     };
   }
@@ -85,6 +87,10 @@ export type Category = {
   deleted?: boolean;
   /** Investment/contribution category: going above the target is good news, not an overspend. Omitted means false. */
   isInvestment?: boolean;
+  /** Fixed amount resolved for the month shown; null/undefined falls back to the legacy percent-based target. */
+  fixedCentsResolved?: number | null;
+  /** The single category that absorbs income variation (income minus the sum of the other categories' targets). Omitted means false. */
+  isAdjustment?: boolean;
 };
 
 export type SubcategorySpend = {
@@ -120,6 +126,8 @@ export type CategorySummary = Category & {
    * "Sem subcategoria" last). Sums to `spentCents`. Empty without `spentBySubcategory`.
    */
   breakdown: SubcategorySpend[];
+  /** True when this is the adjustment category and income minus the others would be negative (target was clamped to 0). Always false otherwise. */
+  adjustmentClamped: boolean;
 };
 
 /** "Restante" cell text: an exceeded investment reads as a positive surplus ("+R$ 10,00"); otherwise the signed remainder. */
@@ -154,7 +162,36 @@ function buildBreakdown(
   return lines.sort((a, b) => b.spentCents - a.spentCents);
 }
 
-/** Target per category = round(income × micro / TOTAL_MICRO); overspent when an expense's spent > target (an investment is `exceeded` instead). */
+/**
+ * Target per category, resolved through one of three paths: the adjustment category (at most one)
+ * gets `income - sum of the other categories' targets`, clamped to 0 when that would be negative
+ * (`adjustmentClamped: true` in that case); a non-adjustment category with a resolved fixed amount
+ * uses it as-is, unaffected by `incomeCents`; everything else falls back to the legacy
+ * `allocateCents(incomeCents, percentMicro)`.
+ */
+export function resolveCategoryTargets(
+  categories: Category[],
+  incomeCents: number,
+): { targetCents: number; adjustmentClamped: boolean }[] {
+  const others = categories.map((cat) =>
+    cat.isAdjustment
+      ? null
+      : cat.fixedCentsResolved !== null && cat.fixedCentsResolved !== undefined
+        ? cat.fixedCentsResolved
+        : allocateCents(incomeCents, cat.percentMicro),
+  );
+  const sumOthers = others.reduce((total: number, cents) => total + (cents ?? 0), 0);
+
+  return categories.map((cat, i) => {
+    if (cat.isAdjustment) {
+      const raw = incomeCents - sumOthers;
+      return { targetCents: Math.max(0, raw), adjustmentClamped: raw < 0 };
+    }
+    return { targetCents: others[i] as number, adjustmentClamped: false };
+  });
+}
+
+/** Target per category resolved by `resolveCategoryTargets`; overspent when an expense's spent > target (an investment is `exceeded` instead). */
 export function buildMonthlySummary(input: {
   categories: Category[];
   incomeCents: number;
@@ -167,9 +204,11 @@ export function buildMonthlySummary(input: {
   const shown = categories.filter(
     (cat) => !(cat.deleted && cat.hasPercent === false && (spentByCategory.get(cat.id) ?? 0) === 0),
   );
-  const rows = shown.map((cat): CategorySummary => {
-    const noTarget = cat.hasPercent === false;
-    const targetCents = allocateCents(incomeCents, cat.percentMicro);
+  const targets = resolveCategoryTargets(shown, incomeCents);
+  const rows = shown.map((cat, i): CategorySummary => {
+    const isLegacy = !cat.isAdjustment && (cat.fixedCentsResolved === null || cat.fixedCentsResolved === undefined);
+    const noTarget = isLegacy && cat.hasPercent === false;
+    const { targetCents, adjustmentClamped } = targets[i];
     const spentCents = spentByCategory.get(cat.id) ?? 0;
     const consumedPct = noTarget
       ? 0
@@ -184,6 +223,7 @@ export function buildMonthlySummary(input: {
     return {
       ...cat,
       targetCents,
+      adjustmentClamped,
       spentCents,
       remainingCents: targetCents - spentCents,
       overspent: over && !investment,

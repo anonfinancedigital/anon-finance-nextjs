@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  adjustToTotal,
-  defaultAdjustIndex,
   formatPercent,
   formatPercentCompact,
   formatPercentFixed,
@@ -9,7 +7,6 @@ import {
   microFromCents,
   parsePercent,
   percentFieldText,
-  resolveAdjustKey,
   sumLabel,
 } from "./percent";
 
@@ -103,39 +100,6 @@ describe("microFromCents", () => {
   });
 });
 
-describe("adjustToTotal", () => {
-  const P = 1_000_000;
-
-  it("raises the row by what the sum lacks (6,297973 in 99,047973 → 7,25)", () => {
-    expect(adjustToTotal(6_297_973, 99_047_973)).toEqual({ ok: true, value: 7.25 * P });
-  });
-
-  it("lowers the row by the excess (6,297973 in 100,297973 → 6)", () => {
-    expect(adjustToTotal(6_297_973, 100_297_973)).toEqual({ ok: true, value: 6 * P });
-  });
-
-  it("fills an empty row (counted as 0) with what is missing", () => {
-    expect(adjustToTotal(0, 99 * P)).toEqual({ ok: true, value: 1 * P });
-  });
-
-  it("rejects a result below 0,000001%", () => {
-    const r = adjustToTotal(0.2 * P, 100_297_973);
-    expect(r).toEqual({
-      ok: false,
-      error:
-        "Não é possível ajustar esta categoria: o percentual ficaria fora do intervalo de 0,000001% a 100%",
-    });
-  });
-
-  it("rejects a result of exactly 0", () => {
-    expect(adjustToTotal(P, 101 * P).ok).toBe(false);
-  });
-
-  it("rejects a result above 100%", () => {
-    expect(adjustToTotal(60 * P, 10 * P).ok).toBe(false);
-  });
-});
-
 describe("formatPercentFixed", () => {
   it.each([
     [6_303_138, "6,30"],
@@ -172,45 +136,3 @@ describe("sumLabel", () => {
   });
 });
 
-describe("defaultAdjustIndex", () => {
-  it("picks the first of the largest valid percentages", () => {
-    expect(defaultAdjustIndex([null, 10_000_000, 30_000_000, 30_000_000])).toBe(2);
-  });
-
-  it("returns null when no percentage is valid", () => {
-    expect(defaultAdjustIndex([null])).toBeNull();
-  });
-});
-
-describe("resolveAdjustKey", () => {
-  const opts = [
-    { key: "a", micro: 10_000_000 },
-    { key: "b", micro: 30_000_000 },
-    { key: "c", micro: 30_000_000 },
-  ];
-
-  it("keeps a chosen row that still exists", () => {
-    expect(resolveAdjustKey("a", opts)).toBe("a");
-  });
-
-  it("falls back to the largest valid percentage when the chosen row was removed", () => {
-    expect(resolveAdjustKey("gone", opts)).toBe("b");
-  });
-
-  it("uses the default when nothing was chosen yet", () => {
-    expect(resolveAdjustKey(null, opts)).toBe("b");
-  });
-
-  it("keeps the same category when a row before it is removed", () => {
-    const afterRemoval = opts.slice(1);
-    expect(resolveAdjustKey("c", afterRemoval)).toBe("c");
-  });
-
-  it("falls back to the first row when no percentage is valid", () => {
-    expect(resolveAdjustKey("gone", [{ key: "x", micro: null }, { key: "y", micro: null }])).toBe("x");
-  });
-
-  it("returns null without rows", () => {
-    expect(resolveAdjustKey("a", [])).toBeNull();
-  });
-});

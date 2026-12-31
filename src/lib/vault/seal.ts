@@ -13,6 +13,9 @@ export const fieldAad = {
   /** A percent version's row is the pair (category, fromMonth). */
   percent: (userId: string, categoryId: string, fromMonth: string) =>
     aad("category_percent", "percent_ct", userId, `${categoryId}.${fromMonth}`),
+  /** A fixed-amount version's row is the pair (category, fromMonth), same shape as `percent`. */
+  fixed: (userId: string, categoryId: string, fromMonth: string) =>
+    aad("category_fixed", "fixed_ct", userId, `${categoryId}.${fromMonth}`),
   goal: (userId: string, column: GoalColumn) => aad("financial_goal", column, userId),
   birthDate: (userId: string) => aad("user_vault", "birth_date_ct", userId),
 };

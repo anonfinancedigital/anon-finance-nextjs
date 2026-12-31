@@ -24,42 +24,60 @@ import { SumStatusBar } from "@/components/sum-status-bar";
 import { useVault } from "@/components/vault-provider";
 import { type ActionResult, invalidInput, SAVE_FAILED } from "@/lib/action-result";
 import { allocationView } from "@/lib/domain/allocation-view";
-import { allocateCents, type Category } from "@/lib/domain/budget";
+import { adjustToIncome } from "@/lib/domain/fixed-sum";
+import { type Category, resolveCategoryTargets } from "@/lib/domain/budget";
 import { categoryDisplayName } from "@/lib/domain/category-label";
 import { CATEGORY_COLORS, colorVar, nextFreeColor } from "@/lib/domain/color";
 import { formatBRL, parseBRL } from "@/lib/domain/money";
 import { currentMonth } from "@/lib/domain/month";
-import {
-  adjustToTotal,
-  formatPercent,
-  MICRO_PER_PERCENT,
-  microFromCents,
-  parsePercent,
-  percentFieldText,
-  resolveAdjustKey,
-  sumLabel,
-  TOTAL_MICRO,
-} from "@/lib/domain/percent";
+import { formatPercentFixed, MICRO_PER_PERCENT, microFromCents } from "@/lib/domain/percent";
 import { monthStartOf } from "@/lib/domain/percent-history";
 import { categorySetSchema } from "@/lib/validation/category";
-import { sealCategorySet } from "@/lib/vault/seal-categories";
+import { type CategoryDraft, sealCategorySet } from "@/lib/vault/seal-categories";
 
 type Row = {
   key: string;
   id?: string;
   name: string;
-  percent: string;
-  /** Text typed in the amount field; shown as is until the percent changes or the field loses focus. */
+  /** Percent in force before this feature; kept only as this row's fallback target until it gets a fixed amount (legacy path), never shown as editable. */
+  percentMicro: number;
+  /**
+   * Fixed amount (R$, in cents) pinned by the user or already resolved from a saved version; null
+   * keeps the legacy percent-based fallback target. The single source of truth for the row - the
+   * percent shown is always derived from it, never the other way around.
+   */
+  fixedCents: number | null;
+  /** Text typed in the amount field; shown as is until it loses focus. */
   amountText?: string;
   color: number;
   isInvestment: boolean;
+  /** The single category that absorbs income variation; its amount is always derived, never typed. */
+  isAdjustment: boolean;
   subcategories: SubcategoryRow[];
 };
+
+/** Row with the largest valid amount (first on a tie) chosen to absorb the gap by default, in cents. */
+function defaultAdjustOption(options: { key: string; cents: number | null }[]): string | null {
+  const valid = options.filter((o): o is { key: string; cents: number } => o.cents !== null);
+  if (valid.length === 0) return options[0]?.key ?? null;
+  return valid.reduce((best, o) => (o.cents > best.cents ? o : best)).key;
+}
+
+/**
+ * Effective adjust target for a stored choice (a stable row key): the choice itself while that row
+ * still exists, otherwise the row with the largest valid amount (the first row when none is valid),
+ * or null without rows. Cents equivalent of the retired `resolveAdjustKey` (micro-percent).
+ */
+function resolveAdjustTarget(choice: string | null, options: { key: string; cents: number | null }[]): string | null {
+  if (choice !== null && options.some((o) => o.key === choice)) return choice;
+  return defaultAdjustOption(options);
+}
 
 /** Column widths shared by the header row and the category rows so they line up. */
 const COL_PERCENT = "sm:w-28";
 const COL_AMOUNT = "sm:w-36";
 const COL_INVESTMENT = "sm:w-24";
+const COL_ADJUSTMENT = "sm:w-32";
 /** Same width as the subcategory toggle in `CategoryCard` (w-32). */
 const COL_COUNT = "w-32";
 /** Visible only below sm, where the column header row is hidden. */
@@ -67,16 +85,17 @@ const MOBILE_LABEL = "mb-1 block text-xs text-muted-foreground sm:hidden";
 /** The trash button is `size-8`, the same width. */
 const COL_ACTION = "w-8";
 
-const percentText = (micro: number) => formatPercent(micro).replace("%", "");
 const amountField = (cents: number) => formatBRL(cents).replace(/^R\$\s*/, "");
 
 const toRow = (c: Category): Row => ({
   key: c.id,
   id: c.id,
   name: c.name,
-  percent: percentText(c.percentMicro),
+  percentMicro: c.percentMicro,
+  fixedCents: c.fixedCentsResolved ?? null,
   color: c.color,
   isInvestment: c.isInvestment ?? false,
+  isAdjustment: c.isAdjustment ?? false,
   subcategories: c.subcategories.map((s) => ({ key: s.id, id: s.id, name: s.name })),
 });
 
@@ -188,8 +207,6 @@ export function CategoryEditor({
   const [adjustError, setAdjustError] = useState<string | null>(null);
   // Row the user picked to absorb the gap in the status bar; the default is resolved from the rows.
   const [adjustChoice, setAdjustChoice] = useState<string | null>(null);
-  // Row whose percent field has focus: it shows the full text, the others show 2 decimals.
-  const [focusedRow, setFocusedRow] = useState<number | null>(null);
   // Row waiting for the removal confirmation dialog.
   const [removing, setRemoving] = useState<number | null>(null);
   const [pending, startTransition] = useTransition();
@@ -202,35 +219,51 @@ export function CategoryEditor({
     setRows(categories.map(toRow));
   }
 
-  const parsed = rows.map((r) => (r.percent.trim() === "" ? null : parsePercent(r.percent)));
-  const sumMicro = parsed.reduce((sum, p) => sum + (p?.ok ? p.value : 0), 0);
   const comparable = (list: Row[]) =>
     JSON.stringify(
-      list.map(({ id, name, percent, color, isInvestment, subcategories }) => [
+      list.map(({ id, name, fixedCents, color, isInvestment, isAdjustment, subcategories }) => [
         id,
         name,
-        percent,
+        fixedCents,
         color,
         isInvestment,
+        isAdjustment,
         subcategories.map((sub) => [sub.id, sub.name]),
       ]),
     );
   const dirty = comparable(rows) !== comparable(categories.map(toRow));
-  const view = allocationView(rows.length, sumMicro, categories.length, dirty);
-  const adjustOptions = rows.map((r, i) => ({
-    key: r.key,
-    label: r.name.trim() || `Categoria ${i + 1}`,
-    micro: parsed[i]?.ok ? parsed[i].value : null,
-  }));
-  const adjustTarget = view.showAdjust ? resolveAdjustKey(adjustChoice, adjustOptions) : null;
+
   const parsedIncome = income.trim() === "" ? null : parseBRL(income);
   const incomeCents = parsedIncome?.ok ? parsedIncome.value : null;
-  const amounts = parsed.map((p) =>
-    incomeCents !== null && p?.ok ? allocateCents(incomeCents, p.value) : null,
+  // The reference income, or 0 while it is unknown: fixed/adjustment targets still resolve (a fixed
+  // amount does not depend on it), only their R$/% display falls back to "—" without a known income.
+  const incomeForTargets = incomeCents ?? 0;
+  const targetInputs: Category[] = rows.map((r) => ({
+    id: r.id ?? r.key,
+    name: r.name,
+    percentMicro: r.percentMicro,
+    color: r.color,
+    subcategories: [],
+    isInvestment: r.isInvestment,
+    fixedCentsResolved: r.fixedCents,
+    isAdjustment: r.isAdjustment,
+  }));
+  const targets = resolveCategoryTargets(targetInputs, incomeForTargets);
+  const hasAdjustment = rows.some((r) => r.isAdjustment);
+  // Sum of the non-adjustment categories' targets: what the adjustment category (if any) absorbs the gap from.
+  const sumCents = rows.reduce((total, r, i) => (r.isAdjustment ? total : total + targets[i].targetCents), 0);
+  const totalCents = targets.reduce((total, t) => total + t.targetCents, 0);
+  const totalPercent = incomeCents !== null && incomeCents > 0 ? microFromCents(totalCents, incomeCents) : null;
+
+  const view = allocationView(rows.length, sumCents, incomeForTargets, hasAdjustment, categories.length, dirty);
+  const adjustOptions = rows.flatMap((r, i) =>
+    r.isAdjustment
+      ? []
+      : [{ key: r.key, label: r.name.trim() || `Categoria ${i + 1}`, cents: targets[i].targetCents }],
   );
-  const amountSum = amounts.reduce<number>((sum, cents) => sum + (cents ?? 0), 0);
+  const adjustTarget = view.showAdjust ? resolveAdjustTarget(adjustChoice, adjustOptions) : null;
   const removingRow = removing === null ? null : rows[removing];
-  const complete = !view.empty && sumMicro === TOTAL_MICRO;
+  const complete = !view.empty && (hasAdjustment || sumCents === incomeForTargets);
   const fieldErrors = result && !result.ok ? (result.fieldErrors ?? {}) : {};
 
   function update(index: number, patch: Partial<Row>) {
@@ -239,27 +272,30 @@ export function CategoryEditor({
     setAdjustError(null);
   }
 
-  /** Makes this row absorb the difference so the sum becomes exactly 100%. */
+  /** Makes this row absorb the gap so the sum of non-adjustment rows becomes exactly the reference income. */
   function adjust(key: string) {
     const index = rows.findIndex((r) => r.key === key);
     if (index < 0) return;
-    const current = parsed[index];
-    const next = adjustToTotal(current?.ok ? current.value : 0, sumMicro);
+    const next = adjustToIncome(targets[index].targetCents, sumCents, incomeForTargets);
     if (!next.ok) {
       setAdjustError(next.error);
       return;
     }
-    update(index, { percent: percentText(next.value), amountText: undefined });
+    update(index, { fixedCents: next.value, amountText: undefined });
   }
 
   function changeAmount(index: number, text: string) {
     const patch: Partial<Row> = { amountText: text };
-    const cents = parseBRL(text);
-    if (incomeCents !== null && cents.ok) {
-      const micro = microFromCents(cents.value, incomeCents);
-      if (micro.ok) patch.percent = percentText(micro.value);
-    }
+    const parsed = text.trim() === "" ? null : parseBRL(text, { allowZero: true });
+    if (parsed?.ok) patch.fixedCents = parsed.value;
     update(index, patch);
+  }
+
+  /** Exclusive toggle: electing a row as the adjustment category automatically unmarks any other. */
+  function setAdjustment(index: number, checked: boolean) {
+    setRows((current) => current.map((r, i) => ({ ...r, isAdjustment: checked ? i === index : i === index ? false : r.isAdjustment })));
+    setResult(null);
+    setAdjustError(null);
   }
 
   function remove(index: number) {
@@ -274,9 +310,11 @@ export function CategoryEditor({
       {
         key: crypto.randomUUID(),
         name: "",
-        percent: "",
+        percentMicro: 0,
+        fixedCents: null,
         color: nextFreeColor(current.map((r) => r.color)),
         isInvestment: false,
+        isAdjustment: false,
         subcategories: [],
       },
     ]);
@@ -293,31 +331,62 @@ export function CategoryEditor({
   function save() {
     // Validated in the browser before sealing, with the messages the server used to give (SIGILO-09).
     const parsedSet = categorySetSchema.safeParse(
-      rows.map(({ id, name, percent, color, isInvestment, subcategories }) => ({
-        id,
-        name,
-        percent,
-        color,
-        isInvestment,
-        subcategories: subcategories.map((s) => ({ id: s.id, name: s.name })),
+      rows.map((row, i) => ({
+        id: row.id,
+        name: row.name,
+        fixedCents: row.isAdjustment
+          ? undefined
+          : (row.amountText ??
+            (row.fixedCents !== null
+              ? amountField(row.fixedCents)
+              : incomeCents !== null
+                ? amountField(targets[i].targetCents)
+                : undefined)),
+        color: row.color,
+        isInvestment: row.isInvestment,
+        isAdjustment: row.isAdjustment,
+        subcategories: row.subcategories.map((s) => ({ id: s.id, name: s.name })),
       })),
     );
     if (!parsedSet.success) {
       setResult(invalidInput(parsedSet.error));
       return;
     }
+    // `percent_micro` is injected unchanged (never edited anymore) so `sealCategorySet` never finds
+    // a difference against the version in force and `category_percent` stays frozen, as designed.
+    const draftItems: CategoryDraft[] = parsedSet.data.map((item) => ({
+      ...(item.id !== undefined && { id: item.id }),
+      name: item.name,
+      percentMicro: categories.find((c) => c.id === item.id)?.percentMicro ?? 0,
+      color: item.color,
+      isInvestment: item.isInvestment,
+      ...(typeof item.fixedCents === "number" && { fixedCents: item.fixedCents }),
+      isAdjustment: item.isAdjustment,
+      subcategories: item.subcategories,
+    }));
     startTransition(async () => {
       const now = new Date();
-      // The percent shown is the one in force this month: an unchanged percent sends no `percentChange`.
+      // The percent/fixed amount/adjustment flag shown are the ones in force this month: unchanged
+      // ones send no `...Change` (see `sealCategorySet`'s doc comment).
       const fromMonth = monthStartOf(currentMonth(now));
       const inForce = new Map(
         categories
           .filter((c) => c.hasPercent !== false)
           .map((c) => [c.id, [{ fromMonth, percentMicro: c.percentMicro }]]),
       );
+      const currentFixed = new Map(
+        categories
+          .filter((c) => c.fixedCentsResolved !== null && c.fixedCentsResolved !== undefined)
+          .map((c) => [c.id, [{ fromMonth, fixedCents: c.fixedCentsResolved as number }]]),
+      );
+      const currentAdjustment = new Map(
+        categories.map((c) => [c.id, [{ fromMonth, isAdjustment: c.isAdjustment ?? false }]]),
+      );
       let res: ActionResult;
       try {
-        res = await saveCategoriesSealed(await sealCategorySet(dek, userId, parsedSet.data, inForce, now));
+        res = await saveCategoriesSealed(
+          await sealCategorySet(dek, userId, draftItems, inForce, now, currentFixed, currentAdjustment),
+        );
       } catch {
         res = { ok: false, error: SAVE_FAILED };
       }
@@ -350,17 +419,22 @@ export function CategoryEditor({
             <span className={COL_PERCENT}>ALOCAÇÃO (%)</span>
             <span className={COL_AMOUNT}>VALOR PREVISTO (R$)</span>
             <span className={`${COL_INVESTMENT} text-center`}>INVESTIMENTO</span>
+            <span className={`${COL_ADJUSTMENT} text-center`}>CATEGORIA DE AJUSTE</span>
             <span className={COL_COUNT}>SUBCATEGORIAS</span>
             <span className={`${COL_ACTION} shrink-0`} />
           </div>
           {rows.map((row, i) => {
             const nameError = fieldErrors[`${i}.name`];
             const colorError = fieldErrors[`${i}.color`];
-            const live = parsed[i];
-            const typed = row.amountText !== undefined && incomeCents !== null ? parseBRL(row.amountText) : null;
-            const typedMicro = typed?.ok && incomeCents !== null ? microFromCents(typed.value, incomeCents) : typed;
-            const amountError = typedMicro && !typedMicro.ok ? typedMicro.error : undefined;
-            const percentError = fieldErrors[`${i}.percent`] ?? (live && !live.ok ? live.error : undefined);
+            const targetCents = targets[i].targetCents;
+            const percentResult = incomeCents !== null && incomeCents > 0 ? microFromCents(targetCents, incomeCents) : null;
+            const percentText = percentResult?.ok ? formatPercentFixed(percentResult.value) : "—";
+            const barWidthPercent = percentResult?.ok ? Math.min(100, Math.max(0, percentResult.value / MICRO_PER_PERCENT)) : 0;
+            const typed = row.amountText !== undefined ? parseBRL(row.amountText, { allowZero: true }) : null;
+            const amountError = (typed && !typed.ok ? typed.error : undefined) ?? fieldErrors[`${i}.fixedCents`];
+            const displayCents =
+              row.fixedCents !== null ? row.fixedCents : incomeCents !== null ? targetCents : null;
+            const amountValue = row.amountText ?? (displayCents === null ? "" : amountField(displayCents));
             return (
               <div key={row.key} className="group/row py-2">
                 {/* Share of the month this category takes, in its own color. */}
@@ -368,7 +442,7 @@ export function CategoryEditor({
                   <div
                     className="h-full rounded-full transition-[width]"
                     style={{
-                      width: `${live?.ok ? Math.min(100, Math.max(0, live.value / MICRO_PER_PERCENT)) : 0}%`,
+                      width: `${barWidthPercent}%`,
                       backgroundColor: colorVar(row.color),
                     }}
                   />
@@ -430,18 +504,14 @@ export function CategoryEditor({
                           <InputAffix suffix="%">
                             <Input
                               aria-label={`Percentual da categoria ${i + 1}`}
-                              className={`text-right tabular-nums ${
-                                adjustTarget === row.key ? "ring-2 ring-primary/50" : ""
-                              }`}
-                              inputMode="decimal"
-                              value={percentFieldText(row.percent, focusedRow === i)}
-                              aria-invalid={!!percentError}
-                              onFocus={() => setFocusedRow(i)}
-                              onBlur={() => setFocusedRow((current) => (current === i ? null : current))}
-                              onChange={(e) => update(i, { percent: e.target.value, amountText: undefined })}
+                              className="text-right tabular-nums"
+                              readOnly
+                              tabIndex={-1}
+                              aria-readonly="true"
+                              title="Calculado a partir do valor previsto e da receita de referência"
+                              value={percentText}
                             />
                           </InputAffix>
-                          {percentError && <p className="mt-1 text-sm text-destructive">{percentError}</p>}
                         </div>
                         <div className={COL_AMOUNT}>
                           <span aria-hidden className={MOBILE_LABEL}>
@@ -451,17 +521,27 @@ export function CategoryEditor({
                             <Input
                               aria-label={`Valor da categoria ${i + 1}`}
                               data-testid={`category-amount-${i + 1}`}
-                              className="text-right tabular-nums"
+                              className={`text-right tabular-nums ${
+                                adjustTarget === row.key ? "ring-2 ring-primary/50" : ""
+                              }`}
                               inputMode="decimal"
-                              disabled={incomeCents === null}
-                              title={incomeCents === null ? "Informe a receita de referência" : undefined}
-                              value={row.amountText ?? (amounts[i] === null ? "" : amountField(amounts[i]))}
+                              readOnly={row.isAdjustment}
+                              tabIndex={row.isAdjustment ? -1 : undefined}
+                              aria-readonly={row.isAdjustment || undefined}
+                              title={row.isAdjustment ? "Calculado automaticamente (receita − soma das demais)" : undefined}
+                              value={amountValue}
                               aria-invalid={!!amountError}
-                              onChange={(e) => changeAmount(i, e.target.value)}
+                              onChange={(e) => !row.isAdjustment && changeAmount(i, e.target.value)}
                               onBlur={() => update(i, { amountText: undefined })}
                             />
                           </InputAffix>
                           {amountError && <p className="mt-1 text-sm text-destructive">{amountError}</p>}
+                          {row.isAdjustment && targets[i].adjustmentClamped && (
+                            <p role="alert" className="mt-1 flex items-center gap-1 text-sm text-destructive">
+                              <AlertCircleIcon aria-hidden className="size-3.5 shrink-0" />
+                              A soma das categorias fixas passa da receita de referência
+                            </p>
+                          )}
                         </div>
                       </div>
                       {/* Line 3 below sm: this checkbox on the left, the subcategory toggle on the right. */}
@@ -475,6 +555,17 @@ export function CategoryEditor({
                           onCheckedChange={(checked) => update(i, { isInvestment: checked })}
                         />
                         <span className="sm:hidden">Investimento</span>
+                      </label>
+                      <label
+                        className={`${COL_ADJUSTMENT} flex h-8 items-center gap-2 text-sm sm:h-10 sm:justify-center`}
+                        title="Esta categoria absorve a diferença quando a receita de referência mudar"
+                      >
+                        <Switch
+                          aria-label={`Categoria de ajuste da categoria ${i + 1}`}
+                          checked={row.isAdjustment}
+                          onCheckedChange={(checked) => setAdjustment(i, checked)}
+                        />
+                        <span className="sm:hidden">Categoria de ajuste</span>
                       </label>
                     </>
                   }
@@ -495,13 +586,14 @@ export function CategoryEditor({
             <span className="hidden w-9 shrink-0 sm:block" />
             <span className="min-w-0 flex-1 sm:min-w-40">Soma</span>
             <span className={COL_PERCENT} data-testid="category-sum">
-              {sumLabel(sumMicro)}
+              {totalPercent?.ok ? `${formatPercentFixed(totalPercent.value)}%` : "—"}
             </span>
             <span className={COL_AMOUNT} data-testid="category-amount-sum">
-              {incomeCents === null ? "—" : formatBRL(amountSum)}
+              {incomeCents === null ? "—" : formatBRL(totalCents)}
             </span>
             {/* Empty cells for the remaining columns, so the sums sit under their own columns. */}
             <span className={`hidden sm:block ${COL_INVESTMENT}`} />
+            <span className={`hidden sm:block ${COL_ADJUSTMENT}`} />
             <span className={`hidden ${COL_COUNT} sm:block`} />
             <span className={`hidden ${COL_ACTION} shrink-0 sm:block`} />
           </div>
@@ -509,7 +601,8 @@ export function CategoryEditor({
       )}
       {!view.empty && (
         <p className="text-xs text-muted-foreground">
-          Alterar o percentual ou o valor atualiza o outro, com base na receita de referência.
+          O valor em R$ é o dado salvo; o percentual é só informativo, calculado a partir dele e da
+          receita de referência.
         </p>
       )}
 
@@ -527,8 +620,8 @@ export function CategoryEditor({
 
       {view.showBar && (
         <SumStatusBar
-          sumMicro={sumMicro}
-          incomeCents={incomeCents}
+          sumCents={sumCents}
+          incomeCents={incomeForTargets}
           hasRows={!view.empty}
           dirty={dirty}
           showAdjust={view.showAdjust}

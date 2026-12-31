@@ -3,8 +3,8 @@ import { categorySetSchema } from "./category";
 
 const ID = "7d9e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a";
 
-const set = (...percents: string[]) =>
-  percents.map((percent, i) => ({ name: `Cat ${i + 1}`, percent, color: i + 1 }));
+const set = (...amounts: string[]) =>
+  amounts.map((fixedCents, i) => ({ name: `Cat ${i + 1}`, fixedCents, color: i + 1 }));
 
 /** Issues as "path → message" pairs, path joined with ".". */
 function issues(input: unknown) {
@@ -15,7 +15,7 @@ function issues(input: unknown) {
 }
 
 describe("categorySetSchema isInvestment", () => {
-  const one = (extra: Record<string, unknown>) => [{ name: "Tudo", percent: "100", color: 1, ...extra }];
+  const one = (extra: Record<string, unknown>) => [{ name: "Tudo", fixedCents: "100", color: 1, ...extra }];
 
   it("defaults to false when the field is missing", () => {
     expect(categorySetSchema.parse(one({}))[0].isInvestment).toBe(false);
@@ -30,62 +30,107 @@ describe("categorySetSchema isInvestment", () => {
   });
 });
 
+describe("categorySetSchema isAdjustment", () => {
+  const one = (extra: Record<string, unknown>) => [{ name: "Tudo", fixedCents: "100", color: 1, ...extra }];
+
+  it("defaults to false when the field is missing", () => {
+    expect(categorySetSchema.parse(one({}))[0].isAdjustment).toBe(false);
+  });
+
+  it("rejects a non-boolean value", () => {
+    expect(categorySetSchema.safeParse(one({ isAdjustment: "sim" })).success).toBe(false);
+  });
+
+  it("the adjustment category does not need fixedCents: its amount is always null (derived)", () => {
+    const [first] = categorySetSchema.parse([{ name: "Ajuste", color: 1, isAdjustment: true }]);
+    expect(first).toMatchObject({ isAdjustment: true, fixedCents: null });
+  });
+
+  it("ignores fixedCents sent for the adjustment category (always derived, never stored)", () => {
+    const [first] = categorySetSchema.parse([
+      { name: "Ajuste", fixedCents: "999", color: 1, isAdjustment: true },
+    ]);
+    expect(first.fixedCents).toBeNull();
+  });
+
+  it("rejects a set with two categories marked isAdjustment with the spec message", () => {
+    expect(
+      issues([
+        { name: "A", color: 1, isAdjustment: true },
+        { name: "B", color: 2, isAdjustment: true },
+      ]),
+    ).toEqual([{ path: "", message: "Apenas uma categoria pode ser a categoria de ajuste" }]);
+  });
+
+  it("accepts a set with zero adjustment categories (the income-sum check lives client-side, not here)", () => {
+    expect(categorySetSchema.safeParse(set("10", "999999")).success).toBe(true);
+  });
+});
+
 describe("categorySetSchema", () => {
-  it("converts a valid set into { name, percentMicro }[], keeping an existing id", () => {
-    const input = set("30", "30", "10", "10", "20");
+  it("converts a valid set into { name, fixedCents }[] in cents, keeping an existing id", () => {
+    const input = set("30", "30,50", "10", "10", "20");
     input[0] = { ...input[0], id: ID } as (typeof input)[0];
     expect(categorySetSchema.parse(input)).toEqual([
-      { id: ID, name: "Cat 1", percentMicro: 30000000, color: 1, isInvestment: false, subcategories: [] },
-      { name: "Cat 2", percentMicro: 30000000, color: 2, isInvestment: false, subcategories: [] },
-      { name: "Cat 3", percentMicro: 10000000, color: 3, isInvestment: false, subcategories: [] },
-      { name: "Cat 4", percentMicro: 10000000, color: 4, isInvestment: false, subcategories: [] },
-      { name: "Cat 5", percentMicro: 20000000, color: 5, isInvestment: false, subcategories: [] },
+      { id: ID, name: "Cat 1", fixedCents: 3000, color: 1, isInvestment: false, isAdjustment: false, subcategories: [] },
+      { name: "Cat 2", fixedCents: 3050, color: 2, isInvestment: false, isAdjustment: false, subcategories: [] },
+      { name: "Cat 3", fixedCents: 1000, color: 3, isInvestment: false, isAdjustment: false, subcategories: [] },
+      { name: "Cat 4", fixedCents: 1000, color: 4, isInvestment: false, isAdjustment: false, subcategories: [] },
+      { name: "Cat 5", fixedCents: 2000, color: 5, isInvestment: false, isAdjustment: false, subcategories: [] },
     ]);
   });
 
-  it.each([["0"], ["100,000001"], ["12,3456789"]])("rejects percent %j with an error on the item", (bad) => {
-    const result = issues([{ name: "Lazer", percent: bad, color: 1 }, ...set("50")]);
-    expect(result.map((i) => i.path)).toEqual(["0.percent"]);
+  it("accepts a fixed amount of zero (R$ 0,00 is a valid fixed amount)", () => {
+    expect(categorySetSchema.parse(set("0"))[0].fixedCents).toBe(0);
+  });
+
+  it("rejects a missing fixedCents for a non-adjustment category with an error on the item", () => {
+    expect(issues([{ name: "Lazer", color: 1 }])).toEqual([
+      { path: "0.fixedCents", message: "Informe o valor previsto" },
+    ]);
+  });
+
+  it.each([["-1"], ["abc"], ["1,234"]])("rejects fixedCents %j with an error on the item", (bad) => {
+    const result = issues([{ name: "Lazer", fixedCents: bad, color: 1 }, ...set("50")]);
+    expect(result.map((i) => i.path)).toEqual(["0.fixedCents"]);
   });
 
   it.each([[1], [2], [3], [4], [5], [6], [7], [8]])("accepts color %i", (color) => {
-    const [first] = categorySetSchema.parse([{ name: "Tudo", percent: "100", color }]);
+    const [first] = categorySetSchema.parse([{ name: "Tudo", fixedCents: "100", color }]);
     expect(first.color).toBe(color);
   });
 
   it.each([[0], [9], [2.5], ["3"]])(
     "rejects color %j with \"Cor inválida\" on the item",
     (color) => {
-      expect(issues([...set("50"), { name: "Lazer", percent: "50", color }])).toEqual([
+      expect(issues([...set("50"), { name: "Lazer", fixedCents: "50", color }])).toEqual([
         { path: "1.color", message: "Cor inválida" },
       ]);
     },
   );
 
   it("rejects an item without the color key with \"Cor inválida\"", () => {
-    expect(issues([{ name: "Tudo", percent: "100" }])).toEqual([
+    expect(issues([{ name: "Tudo", fixedCents: "100" }])).toEqual([
       { path: "0.color", message: "Cor inválida" },
     ]);
   });
 
-  it("rejects a set that does not sum to 100% with the set message", () => {
-    expect(issues(set("30", "30", "10", "10", "20", "5"))).toEqual([
-      { path: "", message: "A soma dos percentuais deve ser 100% (atual: 105%)" },
-    ]);
+  it("accepts a set whose fixed amounts do not sum to anything in particular (no income-sum rule here)", () => {
+    expect(categorySetSchema.safeParse(set("30", "30", "10", "10", "20", "5")).success).toBe(true);
   });
 
   it("rejects duplicate names (Lazer/lazer) on the repeated item plus a set-level message", () => {
     const result = issues([
-      { name: "Lazer", percent: "50", color: 1 },
-      { name: "lazer", percent: "50", color: 2 },
+      { name: "Lazer", fixedCents: "50", color: 1 },
+      { name: "lazer", fixedCents: "50", color: 2 },
     ]);
     expect(result.map((i) => i.path)).toEqual(["1.name", ""]);
   });
 
   describe("subcategories", () => {
     const withSubs = (subcategories: unknown) => [
-      { name: "Conforto", percent: "50", color: 1, subcategories },
-      { name: "Lazer", percent: "50", color: 2 },
+      { name: "Conforto", fixedCents: "50", color: 1, subcategories },
+      { name: "Lazer", fixedCents: "50", color: 2 },
     ];
 
     it("accepts valid subcategories, keeping an existing id and trimming names", () => {
@@ -137,7 +182,7 @@ describe("categorySetSchema empty set", () => {
     expect(categorySetSchema.safeParse([])).toMatchObject({ success: true, data: [] });
   });
 
-  it("still requires 100% for a non-empty set", () => {
-    expect(categorySetSchema.safeParse(set("40")).success).toBe(false);
+  it("accepts a single category with any fixed amount (no sum rule for a non-empty set)", () => {
+    expect(categorySetSchema.safeParse(set("40")).success).toBe(true);
   });
 });

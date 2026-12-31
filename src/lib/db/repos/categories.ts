@@ -4,7 +4,7 @@ import { currentMonth, type YearMonth } from "@/lib/domain/month";
 import type { CategorySetDto, MonthPayload } from "@/lib/vault/types";
 import { monthStartOf } from "@/lib/domain/percent-history";
 import { db } from "../client";
-import { category, categoryPercent, plain, subcategory, transaction } from "../schema";
+import { category, categoryAdjustment, categoryFixed, categoryPercent, plain, subcategory, transaction } from "../schema";
 
 function expensesMessage(n: number) {
   return `Esta categoria tem ${n} ${n === 1 ? "gasto" : "gastos"} e não pode ser excluída`;
@@ -58,6 +58,26 @@ async function listForMonthSealed(
     .from(subcategory)
     .where(eq(subcategory.userId, userId))
     .orderBy(asc(subcategory.createdAt), asc(subcategory.id));
+  const fixedVersions = await db
+    .select({
+      categoryId: categoryFixed.categoryId,
+      fromMonth: categoryFixed.fromMonth,
+      fixedCt: categoryFixed.fixedCt,
+    })
+    .from(categoryFixed)
+    .innerJoin(category, eq(category.id, categoryFixed.categoryId))
+    .where(eq(category.userId, userId))
+    .orderBy(asc(categoryFixed.fromMonth));
+  const adjustmentVersions = await db
+    .select({
+      categoryId: categoryAdjustment.categoryId,
+      fromMonth: categoryAdjustment.fromMonth,
+      isAdjustment: categoryAdjustment.isAdjustment,
+    })
+    .from(categoryAdjustment)
+    .innerJoin(category, eq(category.id, categoryAdjustment.categoryId))
+    .where(eq(category.userId, userId))
+    .orderBy(asc(categoryAdjustment.fromMonth));
 
   const subsOf = new Map<string, { id: string; nameCt: string }[]>();
   for (const { id, categoryId, nameCt } of subcategories) {
@@ -73,11 +93,27 @@ async function listForMonthSealed(
       { fromMonth, percentCt: plain(percentCt, "category_percent.percent_ct") },
     ]);
   }
+  const fixedVersionsOf = new Map<string, { fromMonth: string; fixedCt: string }[]>();
+  for (const { categoryId, fromMonth, fixedCt } of fixedVersions) {
+    fixedVersionsOf.set(categoryId, [
+      ...(fixedVersionsOf.get(categoryId) ?? []),
+      { fromMonth, fixedCt: plain(fixedCt, "category_fixed.fixed_ct") },
+    ]);
+  }
+  const adjustmentVersionsOf = new Map<string, { fromMonth: string; isAdjustment: boolean }[]>();
+  for (const { categoryId, fromMonth, isAdjustment } of adjustmentVersions) {
+    adjustmentVersionsOf.set(categoryId, [
+      ...(adjustmentVersionsOf.get(categoryId) ?? []),
+      { fromMonth, isAdjustment },
+    ]);
+  }
   return categories.map(({ deletedFrom, nameCt, ...c }) => ({
     ...c,
     deleted: deletedFrom !== null,
     nameCt: plain(nameCt, "category.name_ct"),
     versions: versionsOf.get(c.id) ?? [],
+    fixedVersions: fixedVersionsOf.get(c.id) ?? [],
+    adjustmentVersions: adjustmentVersionsOf.get(c.id) ?? [],
     subcategories: subsOf.get(c.id) ?? [],
   }));
 }
@@ -175,7 +211,8 @@ async function replaceSetSealed(
 
     // One statement per item, in order, so clock_timestamp() preserves the creation order.
     for (const item of items) {
-      const { id, clientId, color, isInvestment, nameCt, percentChange, subcategories } = item;
+      const { id, clientId, color, isInvestment, nameCt, percentChange, fixedChange, adjustmentChange, subcategories } =
+        item;
       const categoryId = id ?? clientId;
       if (id) {
         await tx
@@ -194,6 +231,28 @@ async function replaceSetSealed(
           .onConflictDoUpdate({
             target: [categoryPercent.categoryId, categoryPercent.fromMonth],
             set: { percentCt, percentMicro: null },
+          });
+      }
+
+      if (fixedChange) {
+        const { fixedCt } = fixedChange;
+        await tx
+          .insert(categoryFixed)
+          .values({ categoryId, fromMonth, fixedCt })
+          .onConflictDoUpdate({
+            target: [categoryFixed.categoryId, categoryFixed.fromMonth],
+            set: { fixedCt, fixedCents: null },
+          });
+      }
+
+      if (adjustmentChange) {
+        const { isAdjustment: isAdjustmentValue } = adjustmentChange;
+        await tx
+          .insert(categoryAdjustment)
+          .values({ categoryId, fromMonth, isAdjustment: isAdjustmentValue })
+          .onConflictDoUpdate({
+            target: [categoryAdjustment.categoryId, categoryAdjustment.fromMonth],
+            set: { isAdjustment: isAdjustmentValue },
           });
       }
 

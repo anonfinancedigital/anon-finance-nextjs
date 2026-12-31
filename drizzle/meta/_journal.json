@@ -134,6 +134,13 @@
       "when": 1793837443259,
       "tag": "0018_recurring_paid",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798720473906,
+      "tag": "0019_category_fixed_adjustment",
+      "breakpoints": true
     }
   ]
 }

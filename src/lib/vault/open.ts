@@ -3,6 +3,7 @@ import { centsCodec, dateCodec, intCodec, microCodec, openNullable, textCodec } 
 import type { Occurrence } from "@/lib/db/repos/transactions";
 import type { Category } from "@/lib/domain/budget";
 import type { Goal } from "@/lib/domain/freedom";
+import { resolveAdjustment, resolveFixed } from "@/lib/domain/fixed-history";
 import { currentMonth, type YearMonth } from "@/lib/domain/month";
 import { monthStartOf, resolvePercent } from "@/lib/domain/percent-history";
 import { fieldAad, goalColumns, type GoalValues } from "./seal";
@@ -14,8 +15,10 @@ const minMonth = (a: YearMonth, b: YearMonth): YearMonth =>
 /**
  * Opens the month's sealed rows into the types the UI uses. Each category gets the percent in force
  * in `month` (months after the current one use the current month's versions); none in force means
- * `percentMicro` 0 and `hasPercent` false. Any field that fails to open rejects the whole call with
- * `DecryptError`, so no partial data comes out (SIGILO-06).
+ * `percentMicro` 0 and `hasPercent` false. The fixed amount and adjustment flag in force the same way
+ * resolve to `fixedCentsResolved` (null without a version) and `isAdjustment` (false without one). Any
+ * field that fails to open rejects the whole call with `DecryptError`, so no partial data comes out
+ * (SIGILO-06).
  */
 export async function openMonth(
   dek: CryptoKey,
@@ -29,12 +32,18 @@ export async function openMonth(
 
   const categories = Promise.all(
     payload.categories.map(async (c): Promise<Category> => {
-      const [name, versions, subcategories] = await Promise.all([
+      const [name, versions, fixedVersions, subcategories] = await Promise.all([
         open(c.nameCt, fieldAad.categoryName(userId, c.id)).then(textCodec.decode),
         Promise.all(
           c.versions.map(async (v) => ({
             fromMonth: v.fromMonth,
             percentMicro: microCodec.decode(await open(v.percentCt, fieldAad.percent(userId, c.id, v.fromMonth))),
+          })),
+        ),
+        Promise.all(
+          (c.fixedVersions ?? []).map(async (v) => ({
+            fromMonth: v.fromMonth,
+            fixedCents: centsCodec.decode(await open(v.fixedCt, fieldAad.fixed(userId, c.id, v.fromMonth))),
           })),
         ),
         Promise.all(
@@ -53,6 +62,8 @@ export async function openMonth(
         deleted: c.deleted,
         percentMicro: percent ?? 0,
         hasPercent: percent !== null,
+        fixedCentsResolved: resolveFixed(fixedVersions, resolveAt),
+        isAdjustment: resolveAdjustment(c.adjustmentVersions ?? [], resolveAt),
         subcategories,
       };
     }),

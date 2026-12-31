@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DecryptError, decryptField } from "@/lib/crypto/aead";
+import type { AdjustmentVersion, FixedVersion } from "@/lib/domain/fixed-history";
 import { sealCategorySet } from "./seal-categories";
 
 const newKey = () => crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
@@ -122,5 +123,105 @@ describe("sealCategorySet", () => {
     expect(out).not.toContain("Moradia");
     expect(out).not.toContain("Aluguel");
     expect(out).not.toContain("50000000");
+  });
+});
+
+describe("sealCategorySet — fixedChange/adjustmentChange (FIXALOC-01, FIXALOC-08)", () => {
+  /** `existing` extended with a fixed amount and the adjustment flag; defaults to not-adjustment. */
+  const draft = (fixedCents: number | undefined, isAdjustment = false) => ({
+    ...existing(30_000_000),
+    fixedCents,
+    isAdjustment,
+  });
+
+  it("categoria nova (sem id) não-ajuste com valor fixo gera fixedChange no mês corrente", async () => {
+    const dek = await newKey();
+    const dto = await sealCategorySet(
+      dek,
+      USER,
+      [{ name: "Lazer", percentMicro: 20_000_000, color: 5, fixedCents: 15_000 }],
+      current,
+      NOW,
+    );
+    const item = dto.items[0];
+    expect(item.fixedChange!.fromMonth).toBe("2026-10-01");
+    expect(
+      await decryptField(dek, item.fixedChange!.fixedCt, `category_fixed.fixed_ct.user-1.${item.clientId}.2026-10-01`),
+    ).toBe("15000");
+  });
+
+  it("valor fixo igual ao vigente no mês corrente não gera fixedChange", async () => {
+    const dek = await newKey();
+    const currentFixed = new Map<string, FixedVersion[]>([[CAT, [{ fromMonth: "0001-01-01", fixedCents: 15_000 }]]]);
+
+    const dto = await sealCategorySet(dek, USER, [draft(15_000)], current, NOW, currentFixed);
+
+    expect(dto.items[0]).not.toHaveProperty("fixedChange");
+  });
+
+  it("valor fixo diferente do vigente gera fixedChange com o novo valor, cifrado com o AAD de category_fixed", async () => {
+    const dek = await newKey();
+    const currentFixed = new Map<string, FixedVersion[]>([[CAT, [{ fromMonth: "0001-01-01", fixedCents: 15_000 }]]]);
+
+    const dto = await sealCategorySet(dek, USER, [draft(20_000)], current, NOW, currentFixed);
+
+    const change = dto.items[0].fixedChange!;
+    expect(change.fromMonth).toBe("2026-10-01");
+    expect(await decryptField(dek, change.fixedCt, `category_fixed.fixed_ct.user-1.${CAT}.2026-10-01`)).toBe("20000");
+  });
+
+  it("categoria marcada como ajuste nunca recebe fixedChange, mesmo com fixedCents informado", async () => {
+    const dek = await newKey();
+    const currentFixed = new Map<string, FixedVersion[]>([[CAT, [{ fromMonth: "0001-01-01", fixedCents: 15_000 }]]]);
+
+    const dto = await sealCategorySet(dek, USER, [draft(99_999, true)], current, NOW, currentFixed);
+
+    expect(dto.items[0]).not.toHaveProperty("fixedChange");
+  });
+
+  it("marcar uma categoria como de ajuste (estava false) gera adjustmentChange", async () => {
+    const dek = await newKey();
+    const currentAdjustment = new Map<string, AdjustmentVersion[]>([
+      [CAT, [{ fromMonth: "0001-01-01", isAdjustment: false }]],
+    ]);
+
+    const dto = await sealCategorySet(dek, USER, [draft(undefined, true)], current, NOW, new Map(), currentAdjustment);
+
+    expect(dto.items[0].adjustmentChange).toEqual({ fromMonth: "2026-10-01", isAdjustment: true });
+  });
+
+  it("desmarcar a categoria de ajuste (estava true) gera adjustmentChange para false", async () => {
+    const dek = await newKey();
+    const currentFixed = new Map<string, FixedVersion[]>([[CAT, [{ fromMonth: "0001-01-01", fixedCents: 15_000 }]]]);
+    const currentAdjustment = new Map<string, AdjustmentVersion[]>([
+      [CAT, [{ fromMonth: "0001-01-01", isAdjustment: true }]],
+    ]);
+
+    const dto = await sealCategorySet(dek, USER, [draft(15_000, false)], current, NOW, currentFixed, currentAdjustment);
+
+    expect(dto.items[0].adjustmentChange).toEqual({ fromMonth: "2026-10-01", isAdjustment: false });
+  });
+
+  it("marcação de ajuste igual à vigente não gera adjustmentChange", async () => {
+    const dek = await newKey();
+    const currentAdjustment = new Map<string, AdjustmentVersion[]>([
+      [CAT, [{ fromMonth: "0001-01-01", isAdjustment: true }]],
+    ]);
+
+    const dto = await sealCategorySet(dek, USER, [draft(undefined, true)], current, NOW, new Map(), currentAdjustment);
+
+    expect(dto.items[0]).not.toHaveProperty("adjustmentChange");
+  });
+
+  it("categoria nova (sem versão de ajuste) não marcada como ajuste não gera adjustmentChange (false é o padrão)", async () => {
+    const dek = await newKey();
+    const dto = await sealCategorySet(
+      dek,
+      USER,
+      [{ name: "Lazer", percentMicro: 20_000_000, color: 5, fixedCents: 1_000 }],
+      current,
+      NOW,
+    );
+    expect(dto.items[0]).not.toHaveProperty("adjustmentChange");
   });
 });

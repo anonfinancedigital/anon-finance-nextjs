@@ -119,6 +119,8 @@ describe("openMonth", () => {
         deleted: false,
         percentMicro: 35_000_000,
         hasPercent: true,
+        fixedCentsResolved: null,
+        isAdjustment: false,
         subcategories: [
           { id: SUB_A1, name: "Aluguel" },
           { id: SUB_A2, name: "Luz" },
@@ -132,6 +134,8 @@ describe("openMonth", () => {
         deleted: true,
         percentMicro: 0,
         hasPercent: false,
+        fixedCentsResolved: null,
+        isAdjustment: false,
         subcategories: [],
       },
     ]);
@@ -170,6 +174,85 @@ describe("openMonth", () => {
     expect(ids(filterTransactions(occurrences, { categoryId: CAT_A, subcategoryId: null }))).toEqual(["t1", "t2", "t4"]);
     expect(ids(filterTransactions(occurrences, { categoryId: CAT_A, subcategoryId: SUB_A1 }))).toEqual(["t1"]);
     expect(ids(filterTransactions(occurrences, { categoryId: CAT_A, subcategoryId: "none" }))).toEqual(["t2"]);
+  });
+});
+
+const CAT_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+/** One category, C: a fixed amount of R$ 300,00 since September, and marked adjustment from November. */
+async function sealedMonthWithFixed(dek: CryptoKey): Promise<MonthPayload> {
+  const fixed = (cents: string, fromMonth: string) =>
+    encryptField(dek, cents, `category_fixed.fixed_ct.user-1.${CAT_C}.${fromMonth}`);
+  const { items } = await sealCategorySet(
+    dek,
+    USER,
+    [{ id: CAT_C, name: "Aluguel", percentMicro: 1, color: 2 }],
+    new Map(),
+    NOW,
+  );
+  return {
+    categories: [
+      {
+        id: CAT_C,
+        color: 2,
+        isInvestment: false,
+        deleted: false,
+        nameCt: items[0].nameCt,
+        versions: [],
+        fixedVersions: [
+          { fromMonth: "2026-09-01", fixedCt: await fixed("30000", "2026-09-01") },
+        ],
+        adjustmentVersions: [
+          { fromMonth: "0001-01-01", isAdjustment: false },
+          { fromMonth: "2026-11-01", isAdjustment: true },
+        ],
+        subcategories: [],
+      },
+    ],
+    occurrences: [],
+    totalTransactions: 0,
+  };
+}
+
+describe("openMonth - valor fixo e categoria de ajuste", () => {
+  it.each([
+    [{ year: 2026, month: 8 }, null, false],
+    [{ year: 2026, month: 9 }, 30_000, false],
+    [{ year: 2026, month: 10 }, 30_000, false],
+    // NOW is 2026-10-15: months after it resolve as of the current month, so the adjustment
+    // version starting 2026-11-01 is not yet in force even when asking for November or later.
+    [{ year: 2026, month: 11 }, 30_000, false],
+    [{ year: 2026, month: 12 }, 30_000, false],
+  ])(
+    "em %o: fixedCentsResolved=%s, isAdjustment=%s (meses futuros usam o mês corrente)",
+    async (month, expectedFixed, expectedAdjustment) => {
+      const dek = await newKey();
+      const opened = await openMonth(dek, USER, await sealedMonthWithFixed(dek), month, NOW);
+      expect(opened.categories[0].fixedCentsResolved).toBe(expectedFixed);
+      expect(opened.categories[0].isAdjustment).toBe(expectedAdjustment);
+    },
+  );
+
+  it("vigência de ajuste futura passa a valer quando o mês corrente já a alcançou", async () => {
+    const dek = await newKey();
+    const laterNow = new Date("2026-11-15T12:00:00Z");
+    const opened = await openMonth(dek, USER, await sealedMonthWithFixed(dek), { year: 2026, month: 11 }, laterNow);
+    expect(opened.categories[0].isAdjustment).toBe(true);
+    expect(opened.categories[0].fixedCentsResolved).toBe(30_000);
+  });
+
+  it("categoria sem nenhuma versão de valor fixo ou de ajuste resolve null/false (caminho legado)", async () => {
+    const dek = await newKey();
+    const opened = await openMonth(dek, USER, await sealedMonth(dek), OCT, NOW);
+    expect(opened.categories[0].fixedCentsResolved).toBeNull();
+    expect(opened.categories[0].isAdjustment).toBe(false);
+  });
+
+  it("valor fixo adulterado lança DecryptError sem resultado parcial", async () => {
+    const dek = await newKey();
+    const payload = await sealedMonthWithFixed(dek);
+    payload.categories[0].fixedVersions![0].fixedCt = flip(payload.categories[0].fixedVersions![0].fixedCt);
+    await expect(openMonth(dek, USER, payload, OCT, NOW)).rejects.toBeInstanceOf(DecryptError);
   });
 });
 
